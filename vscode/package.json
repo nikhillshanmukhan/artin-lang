@@ -2,7 +2,7 @@
   "name": "artin",
   "displayName": "ARTIN Language",
   "description": "Syntax highlighting, diagnostics and completion for ARTIN",
-  "version": "0.9.0",
+  "version": "1.0.0",
   "publisher": "artin-language",
   "engines": {
     "vscode": "^1.75.0"

@@ -1,7 +1,8 @@
-"""ARTIN 0.9.0 — a dependency-free interpreter, bytecode compiler and virtual machine."""
+"""ARTIN 1.0.0 — a dependency-free interpreter, bytecode compiler and virtual machine."""
 import argparse
 import gc
 import hashlib
+from artin_install import install_release
 from artin_lsp import serve as lsp_serve
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -19,7 +20,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from artin_stdlib import extended_modules
 
-VERSION = "0.9.0"
+VERSION = "1.0.0"
+MAX_SOURCE_BYTES = 8 * 1024 * 1024
+MAX_BYTECODE_BYTES = 32 * 1024 * 1024
+MAX_TOKENS = 250_000
+MAX_INSTRUCTIONS = 250_000
 
 
 class ArtinError(Exception):
@@ -58,15 +63,28 @@ PATTERN = re.compile(
 )
 
 
+def read_program(path, limit=MAX_SOURCE_BYTES):
+    with Path(path).open("rb") as stream:
+        raw = stream.read(limit+1)
+    if len(raw)>limit:
+        raise ArtinError(f"program exceeds {limit} byte input limit")
+    return raw.decode("utf-8-sig")
+
+
 def lex(source):
+    if not isinstance(source,str) or len(source)>MAX_SOURCE_BYTES:
+        raise ArtinError("source exceeds input limit or is not text")
     tokens, pos, line, col = [], 0, 1, 1
+    delimiters = []
+    pairs = {")":"(", "]":"[", "}":"{"}
     while pos < len(source):
         match = PATTERN.match(source, pos)
         if not match:
             raise ArtinError(f"line {line}, column {col}: unexpected character {source[pos]!r}")
         kind, raw = match.lastgroup, match.group()
         if kind == "newline":
-            tokens.append(Token("newline", raw, line, col))
+            if not delimiters:
+                tokens.append(Token("newline", raw, line, col))
             line, col = line + 1, 0
         elif kind not in ("space", "comment"):
             value = raw
@@ -85,9 +103,21 @@ def lex(source):
                     raise ArtinError(f"line {line}, column {col}: invalid string escape") from None
             elif kind == "op" or (kind == "name" and raw in KEYWORDS):
                 kind = raw
+            if kind in ("(", "[", "{"):
+                delimiters.append(kind)
+            elif kind in pairs:
+                if not delimiters or delimiters[-1]!=pairs[kind]:
+                    raise ArtinError(f"line {line}, column {col}: unmatched delimiter {kind}")
+                delimiters.pop()
             tokens.append(Token(kind, value, line, col))
+            if len(tokens)>MAX_TOKENS:
+                raise ArtinError("source token limit exceeded")
+        if len(tokens)>MAX_TOKENS:
+            raise ArtinError("source token limit exceeded")
         pos += len(raw)
         col += len(raw)
+    if delimiters:
+        raise IncompleteBlock(f"line {line}: unclosed delimiter {delimiters[-1]}")
     tokens += [Token("newline", "\n", line, col), Token("eof", "", line, col)]
     return tokens
 
@@ -861,6 +891,8 @@ def line_error(line, error):
 
 class Runtime:
     def __init__(self, output=print, step_limit=1_000_000, input_fn=input, source=None, allow_parallel=True):
+        if type(step_limit) is not int or step_limit<=0:
+            raise ArtinError("execution step limit must be a positive integer")
         self.output, self.remaining = output, step_limit
         self.step_limit = step_limit
         self.input_fn = input_fn
@@ -953,9 +985,13 @@ class Runtime:
         if not 1 <= len(values) <= 3:
             raise ArtinError("range expects one to three integers")
         sequence = range(*(integer(v) for v in values))
-        if len(sequence) > self.remaining:
+        try:
+            size=len(sequence)
+        except OverflowError:
+            raise ExecutionLimitError("range exceeds remaining execution step limit") from None
+        if size > self.remaining:
             raise ExecutionLimitError("range exceeds remaining execution step limit")
-        self.remaining -= len(sequence)
+        self.remaining -= size
         return list(sequence)
 
     def load_module(self, file, scope):
@@ -981,7 +1017,7 @@ class Runtime:
             local = Scope(source=path)
             local.values.update(self.builtins)
             try:
-                tree = Parser(lex(path.read_text(encoding="utf-8-sig"))).block()
+                tree = Parser(lex(read_program(path))).block()
                 self.block(tree, local)
             except (ArtinError, OSError, UnicodeError) as error:
                 cls = ExecutionLimitError if isinstance(error, ExecutionLimitError) else ArtinError
@@ -1501,7 +1537,7 @@ def validate_params(params, types=None):
             validate_annotation(value)
 
 
-def validate_class_members(fields, methods, depth):
+def validate_class_members(fields, methods, depth, budget):
     if not isinstance(fields,list) or not isinstance(methods,list):
         raise ArtinError("invalid bytecode class members")
     for entry in fields:
@@ -1511,7 +1547,7 @@ def validate_class_members(fields, methods, depth):
         if not valid_bytecode_name(name) or type(constant) is not bool:
             raise ArtinError("invalid bytecode field")
         validate_annotation(annotation)
-        validate_bytecode(initializer, expression=True, depth=depth+1)
+        validate_bytecode(initializer, expression=True, depth=depth+1, budget=budget)
     for entry in methods:
         if not isinstance(entry,list) or len(entry)!=5:
             raise ArtinError("invalid bytecode method")
@@ -1524,12 +1560,17 @@ def validate_class_members(fields, methods, depth):
         if any(name in ("self","super") for name in params):
             raise ArtinError("invalid bytecode method parameter")
         validate_annotation(ret)
-        validate_bytecode(body, function=True, depth=depth+1)
+        validate_bytecode(body, function=True, depth=depth+1, budget=budget)
 
 
-def validate_bytecode(code, expression=False, loops=0, function=False, depth=0):
+def validate_bytecode(code, expression=False, loops=0, function=False, depth=0, budget=None):
     if depth > 150 or not isinstance(code, list):
         raise ArtinError("invalid bytecode block")
+    if budget is None:
+        budget=[MAX_INSTRUCTIONS]
+    budget[0]-=len(code)
+    if budget[0]<0:
+        raise ArtinError("bytecode instruction limit exceeded")
     height = 0
     for instruction in code:
         if not isinstance(instruction, list) or len(instruction) < 2:
@@ -1550,7 +1591,7 @@ def validate_bytecode(code, expression=False, loops=0, function=False, depth=0):
             if kind in ("block","expression","loop","function"):
                 validate_bytecode(value, kind=="expression",
                                   0 if kind=="function" else loops + (kind=="loop"),
-                                  function or kind=="function", depth+1)
+                                  function or kind=="function", depth+1, budget)
             elif kind == "scalar":
                 if (value is not None and type(value) not in (bool,int,float,str)) or (type(value) is float and not math.isfinite(value)):
                     raise ArtinError("invalid bytecode constant")
@@ -1580,7 +1621,7 @@ def validate_bytecode(code, expression=False, loops=0, function=False, depth=0):
             elif kind == "logical" and value not in ("and","or"):
                 raise ArtinError("invalid bytecode logical operator")
         if op == "CLASS":
-            validate_class_members(args[1], args[2], depth)
+            validate_class_members(args[1], args[2], depth, budget)
         if op in ("CONST","LOAD"):
             consumed, produced = 0, 1
         elif op in ("LIST","DICT","CALL"):
@@ -1715,9 +1756,21 @@ def bytecode_document(code):
     return {"format":"ARTIN bytecode","version":BYTECODE_VERSION,"instructions":code}
 
 
+def unique_json_object(pairs):
+    result={}
+    for key,value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        result[key]=value
+    return result
+
+
 def load_bytecode(source):
+    if not isinstance(source,str) or len(source)>MAX_BYTECODE_BYTES:
+        raise ArtinError("bytecode input limit exceeded or invalid input")
     try:
-        document = json.loads(source, parse_constant=reject_json_constant, parse_float=finite_float)
+        document = json.loads(source, parse_constant=reject_json_constant, parse_float=finite_float,
+                              object_pairs_hook=unique_json_object)
         if (not isinstance(document,dict) or document.get("format")!="ARTIN bytecode"
             or type(document.get("version")) is not int or document["version"] not in (1,BYTECODE_VERSION)):
             raise ArtinError("unsupported ARTIN bytecode format or version")
@@ -1887,8 +1940,8 @@ def install_package(root, source):
             relative = file.relative_to(source)
             if any(part.startswith(".") or part==PACKAGE_DIRECTORY for part in relative.parts):
                 continue
-            if file.is_symlink():
-                raise ArtinError("package sources cannot contain symbolic links")
+            if file.is_symlink() or not file.resolve().is_relative_to(source):
+                raise ArtinError("package sources cannot contain symbolic links or escape their root")
             if file.is_file() and file.suffix.lower()==".artin":
                 destination = stage/relative
                 destination.parent.mkdir(parents=True,exist_ok=True)
@@ -1914,15 +1967,17 @@ def list_packages(root):
         if entry.is_symlink():
             raise ArtinError("package directory cannot contain symbolic links")
         if entry.is_dir() and (entry/PACKAGE_MANIFEST).is_file():
-            results.append(read_manifest(entry))
+            manifest=read_manifest(entry)
+            if manifest["name"]!=entry.name: raise ArtinError("installed package manifest does not match directory")
+            results.append(manifest)
     return results
 
 
 def source_fingerprint(folder):
     files = []
     for path in sorted(folder.rglob("*"), key=lambda p:p.relative_to(folder).as_posix()):
-        if path.is_symlink():
-            raise ArtinError("package contains symbolic link")
+        if path.is_symlink() or not path.resolve().is_relative_to(folder.resolve()):
+            raise ArtinError("package contains symbolic link or path outside root")
         if path.is_file() and (path.suffix.lower()==".artin" or path==folder/PACKAGE_MANIFEST):
             files.append({"path":path.relative_to(folder).as_posix(),
                           "sha256":hashlib.sha256(path.read_bytes()).hexdigest()})
@@ -2099,6 +2154,9 @@ def main(argv=None):
     fetch.add_argument("version")
     fetch.add_argument("--registry", type=Path, required=True)
     sub.add_parser("lsp", help="start the ARTIN language server on standard input/output")
+    install = sub.add_parser("install", help="install the standalone Windows executable for the current user")
+    install.add_argument("--vscode",action="store_true",help="also install the bundled VS Code extension")
+    install.add_argument("--no-path",action="store_true",help="do not modify user PATH")
     interactive = sub.add_parser("shell", help="start the interactive console")
     interactive.add_argument("--max-steps", type=int, default=1_000_000)
     args = parser.parse_args(argv)
@@ -2109,6 +2167,8 @@ def main(argv=None):
         trace = (lambda message: print(message, file=sys.stderr)) if getattr(args,"trace",False) else None
         if args.command == "lsp":
             return lsp_serve(sys.stdin.buffer, sys.stdout.buffer, compile_source, lex, KEYWORDS)
+        elif args.command == "install":
+            install_release(VERSION,args.vscode,not args.no_path)
         elif args.command == "init":
             created = init_project(args.directory, args.name)
             print(f"Created project {created}")
@@ -2141,33 +2201,39 @@ def main(argv=None):
             output = args.output or args.file.with_suffix(".artc")
             if output.resolve() == args.file.resolve():
                 raise ArtinError("bytecode output cannot overwrite source")
-            code = compile_source(args.file.read_text(encoding="utf-8-sig"))
-            output.write_text(json.dumps(bytecode_document(code), ensure_ascii=False, allow_nan=False), encoding="utf-8")
+            code = compile_source(read_program(args.file))
+            encoded=json.dumps(bytecode_document(code), ensure_ascii=False, allow_nan=False).encode("utf-8")
+            if len(encoded)>MAX_BYTECODE_BYTES:
+                raise ArtinError("compiled bytecode exceeds output limit")
+            with tempfile.TemporaryDirectory(dir=output.resolve().parent) as directory:
+                stage=Path(directory)/"program.artc"
+                stage.write_bytes(encoded)
+                os.replace(stage,output)
             print(f"Compiled {output}")
         elif args.command == "native":
             output = args.output or args.file.with_suffix(".c" if args.emit_c else (".exe" if os.name == "nt" else ".native"))
             if output.resolve() == args.file.resolve():
                 raise ArtinError("native output cannot overwrite source")
-            tree = Parser(lex(args.file.read_text(encoding="utf-8-sig"))).block()
+            tree = Parser(lex(read_program(args.file))).block()
             build_native(tree, output, compiler=args.cc, emit_c=args.emit_c, max_steps=max_steps, heap_mib=args.heap_mib)
             print(f"Compiled {output}")
         elif args.command == "debug":
             source_path = args.file.resolve()
-            tree = Parser(lex(source_path.read_text(encoding="utf-8-sig"))).block()
+            tree = Parser(lex(read_program(source_path))).block()
             runtime = Runtime(step_limit=max_steps, source=source_path)
             runtime.loading.add(source_path)
             runtime.debugger = Debugger(source_path, display=display, breakpoints=args.breakpoint)
             runtime.block(tree, runtime.global_scope)
         elif args.command == "check":
-            compile_source(args.file.read_text(encoding="utf-8-sig"), check_types=args.types)
+            compile_source(read_program(args.file), check_types=args.types)
             print(f"OK: {args.file}")
         elif args.command == "exec":
-            code = load_bytecode(args.file.read_text(encoding="utf-8-sig"))
+            code = load_bytecode(read_program(args.file, MAX_BYTECODE_BYTES))
             run_bytecode(code, step_limit=max_steps, source_path=args.file, trace=trace)
         else:
             if trace and args.engine != "vm":
                 raise ArtinError("instruction tracing requires the VM engine")
-            run(args.file.read_text(encoding="utf-8-sig"), step_limit=max_steps, source_path=args.file, engine=args.engine, trace=trace)
+            run(read_program(args.file), step_limit=max_steps, source_path=args.file, engine=args.engine, trace=trace)
     except (OSError, UnicodeError, ArtinError, ValueError, RecursionError) as error:
         prefix = f"{args.file}: " if hasattr(args, "file") else ""
         print(f"ARTIN error: {prefix}{error}", file=sys.stderr)

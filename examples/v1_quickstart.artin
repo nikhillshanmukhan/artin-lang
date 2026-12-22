@@ -1,0 +1,18 @@
+fun total(
+    a: integer,
+    b: integer
+): integer
+    return a + b
+end
+
+scores = [
+    10,
+    20,
+    30
+]
+show total(scores[0], scores[1])
+profile = {
+    "name": "ARTIN",
+    "version": "1.0.0"
+}
+show profile["version"]

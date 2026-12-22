@@ -1,6 +1,5 @@
 """Build and optionally install ARTIN for the current Windows user."""
 import argparse
-import ctypes
 import json
 import os
 from pathlib import Path
@@ -8,12 +7,13 @@ import shutil
 import subprocess
 import sys
 import venv
+from artin_install import add_to_user_path, copy_executable
 
 ROOT = Path(__file__).resolve().parent
 BUILD_ENV = ROOT / ".build-env"
 DIST = ROOT / "dist"
 EXE = DIST / "artin.exe"
-VERSION = "0.9.0"
+VERSION = "1.0.0"
 EXTENSION = f"artin-language.artin-{VERSION}"
 
 
@@ -102,37 +102,6 @@ def build():
     print(f"Built {EXE}")
 
 
-def normalize_path(value):
-    return os.path.normcase(os.path.normpath(os.path.expandvars(value.strip().strip('"'))))
-
-
-def add_to_user_path(directory):
-    import winreg
-    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, "Environment", 0,
-                           winreg.KEY_QUERY_VALUE | winreg.KEY_SET_VALUE) as key:
-        try:
-            existing, value_type = winreg.QueryValueEx(key, "Path")
-        except FileNotFoundError:
-            existing, value_type = "", winreg.REG_EXPAND_SZ
-        if value_type not in (winreg.REG_SZ, winreg.REG_EXPAND_SZ):
-            raise RuntimeError("Unexpected user PATH registry value type")
-        target = normalize_path(str(directory))
-        if target not in {normalize_path(p) for p in existing.split(";") if p.strip()}:
-            new = existing.rstrip(";") + (";" if existing.strip(";") else "") + str(directory)
-            if len(new) >= 32767:
-                raise RuntimeError("User PATH is too long to safely update")
-            winreg.SetValueEx(key, "Path", 0, value_type, new)
-    # Notify Windows that the environment changed. New terminals can pick up PATH.
-    from ctypes import wintypes
-    notify = ctypes.windll.user32.SendMessageTimeoutW
-    notify.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM,
-                       wintypes.LPCWSTR, wintypes.UINT, wintypes.UINT,
-                       ctypes.POINTER(ctypes.c_size_t)]
-    notify.restype = wintypes.LPARAM
-    result = ctypes.c_size_t()
-    notify(0xFFFF, 0x001A, 0, "Environment", 0x0002, 5000, ctypes.byref(result))
-
-
 def install_extension():
     extension_root = Path.home() / ".vscode" / "extensions" / EXTENSION
     if extension_root.exists():
@@ -150,7 +119,7 @@ def install(with_vscode):
     directory.mkdir(parents=True, exist_ok=True)
     target = directory / "artin.exe"
     # Verify the source before replacing any older installation.
-    shutil.copy2(EXE, target)
+    copy_executable(EXE, target)
     add_to_user_path(directory)
     if with_vscode:
         install_extension()
@@ -170,7 +139,7 @@ def main():
             if not EXE.is_file():
                 raise RuntimeError("Build the executable first.")
             install(args.vscode)
-    except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
         print(f"ARTIN setup failed: {error}", file=sys.stderr)
         return 1
     return 0

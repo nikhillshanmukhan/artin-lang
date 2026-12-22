@@ -1,12 +1,12 @@
-# ARTIN 0.9.0
+# ARTIN 1.0.0
 
 **The Art of Programming**
 
-ARTIN is an experimental general-purpose programming language. Its name combines April, Taurus and Nikhill. This first prototype has a standalone lexer, parser and interpreter implemented in Python, with no third-party dependencies.
+ARTIN is a general-purpose programming language. Its name combines April, Taurus and Nikhill. The language has a standalone lexer, parser and interpreter implemented in Python, with no third-party dependencies.
 
 ## Getting started
 
-Install Python 3.10 or later if it is missing. Extract this archive, then open a terminal in the extracted `ARTIN-v0.9.0` directory.
+Install Python 3.10 or later if it is missing. Extract this archive, then open a terminal in the extracted `ARTIN-1.0.0` directory.
 
 Windows PowerShell:
 
@@ -46,7 +46,7 @@ Hello, World!
 
 ## Language reference
 
-ARTIN is case-sensitive. Each statement occupies a line. Blank lines, spaces and indentation are optional. Blocks start after a newline and finish with `end`. Comments start with `#`; they continue to the end of the line.
+ARTIN is case-sensitive. Each statement occupies a line, except expressions inside matching parentheses, brackets or braces. Blank lines, spaces and indentation are optional. Blocks start after a newline and finish with `end`. Comments start with `#`; they continue to the end of the line.
 
 ### Values and variables
 
@@ -150,7 +150,7 @@ The automated tests cover language features, scoping, recursion, errors and the 
 
 ## Current limitations
 
-This release includes a source interpreter and a bytecode compiler/VM. Native-code compilation is future work. The source version runs with Python installed, and the packaged Windows executable bundles the runtime. An interactive debugger, AI integration and a remote package registry are future work; a local package manager and HTTP/TCP networking are available. The language has no direct Python imports or shell execution. File I/O is available and uses the current process permissions. The step limit helps stop accidental infinite loops, but ARTIN is not a security sandbox and does not impose a comprehensive memory or output limit. Only run trusted programs.
+This release includes a source interpreter and a bytecode compiler/VM. Experimental native compilation supports a documented subset. The source version runs with Python installed, and the packaged Windows executable bundles the runtime. A source debugger is included; AI integration and a hosted package registry are future work; a local package manager and HTTP/TCP networking are available. The language has no direct Python imports or shell execution. File I/O is available and uses the current process permissions. The step limit helps stop accidental infinite loops, but ARTIN is not a security sandbox and does not impose a comprehensive memory or output limit. Only run trusted programs.
 
 The default execution limit is 1,000,000 interpreter steps. To adjust it, use:
 
@@ -166,7 +166,7 @@ python artin.py run examples/features.artin --max-steps 2000000
 4. v0.5: networking, database access, CSV, JSON, regex, date/time and encoding modules.
 5. Later: performance improvements, dependency resolution and native compilation research.
 
-The roadmap and version labels are proposals, and the syntax is experimental. The MIT license applies to this release. Formal name clearance has not been performed.
+The earlier roadmap is historical. The 1.x source compatibility baseline is documented in SPECIFICATION.md. The MIT license applies to this release. Formal name clearance has not been performed.
 
 ## New in 0.2.0
 
@@ -445,3 +445,7 @@ Native compilation supports single inheritance from a previously declared base c
 Local registry commands publish, list and install exact release versions with source fingerprints. See [REGISTRY.md](REGISTRY.md).
 
 The language server adds same-file definition navigation, declaration hover, completion kinds and a document outline. See [EDITOR.md](EDITOR.md).
+
+## New in 1.0.0
+
+Multiline grouped expressions, stronger validation and input limits, atomic bytecode writes, package path hardening, and official Windows release packaging. See [SPECIFICATION.md](SPECIFICATION.md) and [QUICKSTART.md](QUICKSTART.md). The native backend remains experimental.

@@ -8,3 +8,5 @@ dist/
 .vscode/
 *.artc
 artin_packages/
+release/
+release-input/

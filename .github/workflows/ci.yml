@@ -1,4 +1,4 @@
-name: ARTIN tests and Windows build
+name: ARTIN tests, Windows build and stable release
 
 on:
   push:
@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
         python: ["3.10", "3.13"]
     runs-on: ${{ matrix.os }}
     steps:
@@ -23,6 +23,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m unittest discover -s tests -v
       - run: python artin.py run examples/hello.artin
+      - run: python artin.py run examples/v1_quickstart.artin
       - run: python artin.py run examples/collections.artin
       - run: python artin.py run examples/modules/main.artin
       - run: python artin.py run examples/advanced.artin
@@ -55,3 +56,52 @@ jobs:
           name: artin-windows-x64
           path: dist/artin.exe
           if-no-files-found: error
+
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.13"]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest discover -s tests -v
+      - run: python artin.py run examples/v1_quickstart.artin
+      - run: python artin.py native examples/native_inheritance.artin --emit-c -o demo.c
+      - run: node --check vscode/extension.js
+  release:
+    needs: [test, windows]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: artin-v1-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v4
+        with:
+          name: artin-windows-x64
+          path: release-input
+      - name: Publish v1.0.0
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "$(python artin.py --version)" != "ARTIN 1.0.0" ]; then exit 0; fi
+          if gh release view v1.0.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "ARTIN v1.0.0 already published"
+            exit 0
+          fi
+          mkdir -p release
+          git archive --format=zip --prefix=ARTIN-1.0.0/ "$GITHUB_SHA" > release/ARTIN-1.0.0-source.zip
+          python release_package.py release-input/artin.exe --output release
+          gh release create v1.0.0 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "ARTIN v1.0.0" --notes-file RELEASE_NOTES.md release/ARTIN-1.0.0-windows-x64.exe release/ARTIN-1.0.0-windows-x64.zip release/ARTIN-1.0.0-source.zip release/SHA256SUMS.txt

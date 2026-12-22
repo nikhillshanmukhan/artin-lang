@@ -1,4 +1,4 @@
-# Local ARTIN package registry (v0.9.0)
+# Local ARTIN package registry (v1.0.0)
 
 The package registry is an explicitly selected local filesystem directory. It stores immutable-by-command named releases under `NAME/VERSION`. No hosted server, authentication service, dependency solver or public registry is provided.
 

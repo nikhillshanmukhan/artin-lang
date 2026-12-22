@@ -142,7 +142,7 @@ class LSPTests(unittest.TestCase):
             write_message(data,{"jsonrpc":"2.0",**msg})
         r=subprocess.run([sys.executable,"artin.py","lsp"],input=data.getvalue(),capture_output=True,timeout=10)
         self.assertEqual(r.returncode,0,r.stderr)
-        self.assertEqual(read_message(io.BytesIO(r.stdout))["result"]["serverInfo"]["version"],"0.9.0")
+        self.assertEqual(read_message(io.BytesIO(r.stdout))["result"]["serverInfo"]["version"],"1.0.0")
 
     def test_bad_framing(self):
         self.assertEqual(serve(io.BytesIO(b"Content-Length: 999999999\r\n\r\n"),io.BytesIO(),compile_source,lex,KEYWORDS),1)

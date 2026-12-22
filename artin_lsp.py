@@ -153,7 +153,7 @@ class LanguageServer:
             result={"capabilities":{"textDocumentSync":{"openClose":True,"change":1},
                                     "completionProvider":{"resolveProvider":False},"definitionProvider":True,
                                     "hoverProvider":True,"documentSymbolProvider":True},
-                    "serverInfo":{"name":"ARTIN Language Server","version":"0.9.0"}}
+                    "serverInfo":{"name":"ARTIN Language Server","version":"1.0.0"}}
         elif method=="shutdown":
             self.shutdown=True
         elif method=="exit":

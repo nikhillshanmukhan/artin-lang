@@ -1,4 +1,4 @@
-# Experimental native backend (v0.9.0)
+# Experimental native backend (v1.0.0)
 
 ARTIN translates a statically checked subset of its syntax into C99, then uses an installed GCC or Clang compiler to generate a standalone native executable for the host platform. Native executables do not embed the Python interpreter.
 
