@@ -19,7 +19,7 @@
     },
     {
       "name": "keyword.control.artin",
-      "match": "\\b(if|else|end|repeat|times|while|return|show|for|in|import|as)\\b"
+      "match": "\\b(if|elif|else|end|repeat|times|while|return|show|for|in|import|as|break|continue|try|catch|raise|assert)\\b"
     },
     {
       "name": "storage.type.artin",
@@ -35,7 +35,7 @@
     },
     {
       "name": "support.function.artin",
-      "match": "\\b(text|num|abs|sqrt|length|round|int|input|append|keys|range|upper|lower|trim|split|join|replace|read_file|write_file)(?=\\s*\\()"
+      "match": "\\b(text|num|abs|sqrt|length|round|int|input|append|keys|range|upper|lower|trim|split|join|replace|read_file|write_file|type|pop|contains|sort)(?=\\s*\\()"
     },
     {
       "name": "constant.numeric.artin",

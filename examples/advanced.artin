@@ -1,0 +1,24 @@
+# ARTIN 0.3 — standard modules and exception handling
+import "std:stats" as stats
+import "std:json" as json
+
+scores = [78, 90, 65, 88]
+show "Average: " + text(stats.mean(scores))
+
+for score in scores
+    if score < 70
+        continue
+    elif score >= 90
+        show "Excellent"
+    else
+        show "Good"
+    end
+end
+
+try
+    assert stats.min(scores) >= 70, "Review scores below 70"
+catch reason
+    show reason
+end
+
+show json.stringify({"scores": scores, "count": length(scores)})

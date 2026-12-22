@@ -2,7 +2,7 @@
   "name": "artin",
   "displayName": "ARTIN Language",
   "description": "Syntax highlighting for the ARTIN programming language",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "artin-language",
   "engines": {"vscode": "^1.75.0"},
   "categories": ["Programming Languages"],

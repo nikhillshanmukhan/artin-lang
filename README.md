@@ -2,7 +2,7 @@
 
 **The Art of Programming**
 
-ARTIN is an experimental, readable general-purpose programming language. The first interpreter is implemented in Python. The project uses the MIT license.
+ARTIN is an experimental, readable general-purpose programming language. The interpreter and bytecode virtual machine are implemented in Python. The project uses the MIT license.
 
 ## Example
 
@@ -16,13 +16,16 @@ end
 
 ## Get started
 
-ARTIN v0.2.0 works from source on Python 3.10 or later, with no external runtime packages.
+ARTIN v0.3.0 works from source on Python 3.10 or later, with no external runtime packages.
 
 ```sh
 python artin.py --version
 python artin.py run examples/hello.artin
 python artin.py run examples/collections.artin
 python artin.py shell
+python artin.py check examples/hello.artin
+python artin.py compile examples/hello.artin -o hello.artc
+python artin.py exec hello.artc
 ```
 
 On Windows, you can use `py -3` in place of `python`.
@@ -39,7 +42,7 @@ artin run examples\hello.artin
 artin shell
 ```
 
-The included GitHub Actions workflow tests three operating systems and builds a Windows executable artifact on successful runs. The Windows executable is a packaged interpreter, with native compilation a future project.
+The included GitHub Actions workflow tests three operating systems and builds a Windows executable artifact on successful runs. The Windows executable contains ARTIN's interpreter and bytecode VM. Native machine-code compilation remains future work.
 
 ## Current features
 
@@ -49,7 +52,11 @@ The included GitHub Actions workflow tests three operating systems and builds a 
 - Lists, dictionaries and indexed assignment.
 - User input, text manipulation, and UTF-8 file I/O.
 - Local ARTIN modules with named imports.
-- Interactive shell and source-line error messages.
+- Interactive shell, syntax checks and instruction tracing.
+- Bytecode compiler, virtual machine and portable .artc files.
+- Loop control, elif, assertions and catchable runtime errors.
+- Standard math, statistics, JSON, random, time and path modules.
+- Project initialization and local source package management.
 - Windows build scripts and VS Code syntax highlighting.
 
 ## Documentation
@@ -62,6 +69,6 @@ See LANGUAGE.md for syntax and standard library details. Examples are in the exa
 python -m unittest discover -s tests -v
 ```
 
-This interpreter is experimental. Only run trusted programs: file operations use the process's permissions, and the execution step limit is not a comprehensive sandbox. Performance, collections, module semantics and the language syntax may change during the pre-1.0 releases.
+This interpreter is experimental. Only run trusted programs: file operations use the process's permissions, and the execution step limit is not a comprehensive sandbox. Performance, bytecode format, collections, module semantics and the language syntax may change during the pre-1.0 releases. Native compilation, a remote package registry, an interactive debugger and a full IDE are future work.
 
 See CONTRIBUTING.md to contribute. Public license: MIT.

@@ -1,4 +1,4 @@
-# ARTIN 0.2.0
+# ARTIN 0.3.0
 
 **The Art of Programming**
 
@@ -6,7 +6,7 @@ ARTIN is an experimental general-purpose programming language. Its name combines
 
 ## Getting started
 
-Install Python 3.10 or later if it is missing. Extract this archive, then open a terminal in the extracted `ARTIN-v0.2.0` directory.
+Install Python 3.10 or later if it is missing. Extract this archive, then open a terminal in the extracted `ARTIN-v0.3.0` directory.
 
 Windows PowerShell:
 
@@ -150,7 +150,7 @@ The automated tests cover language features, scoping, recursion, errors and the 
 
 ## Current limitations
 
-This is a source interpreter, not a native-code compiler. It runs with Python installed. Network access, a debugger, AI integration and a package manager are future work. The language has no direct Python imports or shell execution. File I/O is available and uses the current process permissions. The step limit helps stop accidental infinite loops, but ARTIN is not a security sandbox and does not impose a comprehensive memory or output limit. Only run trusted programs.
+This release includes a source interpreter and a bytecode compiler/VM. Native-code compilation is future work. The source version runs with Python installed, and the packaged Windows executable bundles the runtime. Network access, an interactive debugger, AI integration and a remote package registry are future work; a local package manager is available. The language has no direct Python imports or shell execution. File I/O is available and uses the current process permissions. The step limit helps stop accidental infinite loops, but ARTIN is not a security sandbox and does not impose a comprehensive memory or output limit. Only run trusted programs.
 
 The default execution limit is 1,000,000 interpreter steps. To adjust it, use:
 
@@ -161,8 +161,8 @@ python artin.py run examples/features.artin --max-steps 2000000
 ## Development roadmap
 
 1. v0.2: collections, interactive shell, local modules and basic file I/O.
-2. v0.3: expanded standard library and editor support.
-3. Later: bytecode, performance improvements and native compilation research.
+2. v0.3: standard library, exception handling, bytecode VM, tracing and local package management.
+3. Later: performance improvements, dependency resolution and native compilation research.
 
 The roadmap and version labels are proposals, and the syntax is experimental. The MIT license applies to this release. Formal name clearance has not been performed.
 
@@ -225,3 +225,86 @@ Import paths are resolved relative to the importing source file (the terminal wo
 ### Interactive shell
 
 Run `artin shell` or `python artin.py shell`. Use the same statements as in a file. Variables persist between commands. Enter `end` to complete a block, `:cancel` to discard a pending block, or `:quit` to exit.
+
+## New in 0.3.0
+
+### Bytecode compiler and VM
+
+The CLI runs source through the bytecode compiler and virtual machine by default. The original tree interpreter is still available for reference and compatibility.
+
+```sh
+artin run examples/advanced.artin
+artin run examples/advanced.artin --engine tree
+artin check examples/advanced.artin
+artin compile examples/hello.artin -o examples/hello.artc
+artin exec examples/hello.artc
+artin run examples/hello.artin --trace
+```
+
+`compile` produces versioned JSON bytecode instructions in a portable .artc file. The loader validates instruction types, operands, control-flow context and stack balance before execution. This is VM bytecode, not native machine code. Local imports in compiled programs resolve relative to the compiled file, so keep it beside the original source or preserve its directory layout. Imports still read ARTIN module source at runtime.
+
+Trace mode writes the file, line, opcode and stack depth to standard error. The instruction budget is shared by nested calls and modules. The VM counts its own instructions, so exact step-limit behavior differs from the tree interpreter. Neither engine is a security sandbox.
+
+### Control flow and exceptions
+
+```text
+for n in range(10)
+    if n == 2
+        continue
+    elif n == 5
+        break
+    else
+        show n
+    end
+end
+
+try
+    assert 2 + 2 == 5, "Calculation failed"
+catch message
+    show message
+end
+```
+
+`elif` adds an additional branch with a shared final `end`. `break` exits the innermost loop and `continue` moves to its next iteration. A function may use a bare `return` to return null.
+
+`try` and `catch name` handle ARTIN runtime errors. The catch variable contains the error text. Use `raise "message"` to signal an error. Use `assert condition, "message"` to test a boolean condition. The message is optional. Syntax failures occur before execution and cannot be caught; the execution step limit also cannot be caught.
+
+### Standard modules
+
+Import modules using `import "std:math" as math`.
+
+| Module | Exports |
+| --- | --- |
+| std:math | pi, e, sqrt, pow, floor, ceil, sin, cos, log |
+| std:stats | sum, mean, median, min, max (numeric lists) |
+| std:json | parse, stringify |
+| std:random | integer(min, max), choice(list), decimal() |
+| std:time | utc(), unix() |
+| std:path | join(a,b), name(path), exists(path), is_file(path) |
+
+Additional built-ins: `type(value)` returns the type name, `pop(list)` removes and returns the last value, `contains(collection,value)` checks membership (dictionary keys for dictionaries), and `sort(list)` creates a sorted numeric list without mutating the original.
+
+### Projects and local packages
+
+Create a project with a manifest and a first source file:
+
+```sh
+artin init demo
+cd demo
+artin run main.artin
+```
+
+Create another project or package in a separate folder (using `artin init toolbox`), set its `main.artin` to expose your functions, and install it into your application:
+
+```sh
+artin pkg add ../toolbox
+artin pkg list
+```
+
+Inside your application's ARTIN program:
+
+```text
+import "pkg:toolbox" as toolbox
+```
+
+A manifest is a file named `artin.json` with a lowercase package name, a three-part version string, and a relative .artin entry path. Local source packages are copied into the project's `artin_packages` directory. Package installation copies only ARTIN source and the validated manifest, does not execute the package or overwrite an existing installation. A remote package registry and dependency resolution are not implemented in this release. Only install and import packages you trust.

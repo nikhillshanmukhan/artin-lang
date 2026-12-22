@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent
 BUILD_ENV = ROOT / ".build-env"
 DIST = ROOT / "dist"
 EXE = DIST / "artin.exe"
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 EXTENSION = f"artin-language.artin-{VERSION}"
 
 
@@ -35,6 +35,13 @@ def smoke(executable):
     result = run(executable, "run", ROOT / "examples" / "features.artin", capture=True)
     if result.stdout.splitlines() != ["Total: 50", "120", "3", "2", "1", "Done!"]:
         raise RuntimeError("Executable failed the language features example")
+    import tempfile
+    with tempfile.TemporaryDirectory() as folder:
+        target = Path(folder) / "hello.artc"
+        run(executable, "compile", ROOT / "examples" / "hello.artin", "-o", target, capture=True)
+        result = run(executable, "exec", target, capture=True)
+        if result.stdout.strip() != "Hello, World!":
+            raise RuntimeError("Executable failed compiled bytecode smoke test")
     print("Executable smoke tests passed.")
 
 
