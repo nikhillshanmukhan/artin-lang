@@ -1,0 +1,2 @@
+import "calculations.artin" as calc
+show calc.square(8)

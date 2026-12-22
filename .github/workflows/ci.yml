@@ -1,0 +1,40 @@
+name: ARTIN tests and Windows build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.10", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest discover -s tests -v
+      - run: python artin.py run examples/hello.artin
+      - run: python artin.py run examples/collections.artin
+      - run: python artin.py run examples/modules/main.artin
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python windows_setup.py build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: artin-windows-x64
+          path: dist/artin.exe
+          if-no-files-found: error

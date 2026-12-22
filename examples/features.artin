@@ -1,0 +1,27 @@
+# Variables, conditions, loops and functions
+let total = 0
+repeat 5 times
+    total = total + 10
+end
+
+if total == 50
+    show "Total: " + text(total)
+else
+    show "Unexpected total"
+end
+
+fun factorial(n)
+    if n <= 1
+        return 1
+    end
+    return n * factorial(n - 1)
+end
+
+show factorial(5)
+
+let countdown = 3
+while countdown > 0
+    show countdown
+    countdown = countdown - 1
+end
+show "Done!"

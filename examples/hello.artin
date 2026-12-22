@@ -1,0 +1,3 @@
+# First ARTIN program
+name = "World"
+show "Hello, " + name + "!"

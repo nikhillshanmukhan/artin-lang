@@ -1,1 +1,67 @@
-# artin-lang
+# ARTIN
+
+**The Art of Programming**
+
+ARTIN is an experimental, readable general-purpose programming language. The first interpreter is implemented in Python. The project uses the MIT license.
+
+## Example
+
+```text
+names = ["Ada", "Alex", "Sam"]
+
+for name in names
+    show "Hello, " + name
+end
+```
+
+## Get started
+
+ARTIN v0.2.0 works from source on Python 3.10 or later, with no external runtime packages.
+
+```sh
+python artin.py --version
+python artin.py run examples/hello.artin
+python artin.py run examples/collections.artin
+python artin.py shell
+```
+
+On Windows, you can use `py -3` in place of `python`.
+
+### Standalone Windows executable
+
+Run `build-windows.cmd` from the source directory. Python and internet access are required once during the build. The script installs PyInstaller in a local isolated environment, builds `dist/artin.exe`, and smoke-tests the result. The finished executable includes the Python runtime.
+
+Optionally run `install-windows.cmd` to install it to your Windows user profile, append its directory to your user PATH and install ARTIN syntax highlighting for standard Visual Studio Code. Restart the terminal afterward.
+
+```powershell
+artin --version
+artin run examples\hello.artin
+artin shell
+```
+
+The included GitHub Actions workflow tests three operating systems and builds a Windows executable artifact on successful runs. The Windows executable is a packaged interpreter, with native compilation a future project.
+
+## Current features
+
+- Variables, arithmetic, text, booleans and null.
+- Conditions, repeat, while, and for loops.
+- Functions, closures and recursion.
+- Lists, dictionaries and indexed assignment.
+- User input, text manipulation, and UTF-8 file I/O.
+- Local ARTIN modules with named imports.
+- Interactive shell and source-line error messages.
+- Windows build scripts and VS Code syntax highlighting.
+
+## Documentation
+
+See LANGUAGE.md for syntax and standard library details. Examples are in the examples directory.
+
+## Development
+
+```sh
+python -m unittest discover -s tests -v
+```
+
+This interpreter is experimental. Only run trusted programs: file operations use the process's permissions, and the execution step limit is not a comprehensive sandbox. Performance, collections, module semantics and the language syntax may change during the pre-1.0 releases.
+
+See CONTRIBUTING.md to contribute. Public license: MIT.

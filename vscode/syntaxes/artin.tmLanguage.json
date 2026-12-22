@@ -1,0 +1,49 @@
+{
+  "name": "ARTIN",
+  "scopeName": "source.artin",
+  "patterns": [
+    {
+      "name": "comment.line.number-sign.artin",
+      "match": "#.*$"
+    },
+    {
+      "name": "string.quoted.double.artin",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.artin",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "name": "keyword.control.artin",
+      "match": "\\b(if|else|end|repeat|times|while|return|show|for|in|import|as)\\b"
+    },
+    {
+      "name": "storage.type.artin",
+      "match": "\\b(let|fun)\\b"
+    },
+    {
+      "name": "constant.language.artin",
+      "match": "\\b(true|false|null)\\b"
+    },
+    {
+      "name": "keyword.operator.word.artin",
+      "match": "\\b(and|or|not)\\b"
+    },
+    {
+      "name": "support.function.artin",
+      "match": "\\b(text|num|abs|sqrt|length|round|int|input|append|keys|range|upper|lower|trim|split|join|replace|read_file|write_file)(?=\\s*\\()"
+    },
+    {
+      "name": "constant.numeric.artin",
+      "match": "\\b[0-9]+(?:\\.[0-9]+)?\\b"
+    },
+    {
+      "name": "keyword.operator.artin",
+      "match": "==|!=|<=|>=|[+*/%<>=-]"
+    }
+  ]
+}

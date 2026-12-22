@@ -1,0 +1,17 @@
+{
+  "name": "artin",
+  "displayName": "ARTIN Language",
+  "description": "Syntax highlighting for the ARTIN programming language",
+  "version": "0.2.0",
+  "publisher": "artin-language",
+  "engines": {"vscode": "^1.75.0"},
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [
+      {"id": "artin", "aliases": ["ARTIN", "Artin"], "extensions": [".artin"], "configuration": "./language-configuration.json"}
+    ],
+    "grammars": [
+      {"language": "artin", "scopeName": "source.artin", "path": "./syntaxes/artin.tmLanguage.json"}
+    ]
+  }
+}
