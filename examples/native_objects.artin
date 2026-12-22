@@ -1,0 +1,25 @@
+class Counter
+    let _value: integer = 0
+    const label: text = "Count"
+    fun init(start: integer)
+        self._value = start
+    end
+    fun increment(amount: integer): null
+        self._value = self._value + amount
+    end
+    fun value(): integer
+        return self._value
+    end
+end
+let counter: Counter = Counter(10)
+counter.increment(5)
+show counter.label
+show counter.value()
+scores = {"Ada": 3, "Alex": 5}
+scores["Alex"] = counter.value()
+scores["Sam"] = 8
+show scores
+items = [1, 2]
+append(items, 3)
+show pop(items)
+show items

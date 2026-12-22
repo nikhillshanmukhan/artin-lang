@@ -156,7 +156,7 @@ class NativeRejectionTests(unittest.TestCase):
                        'fun f(n: integer): integer\nreturn n\nend\nshow f()',
                        'x=1\nfun f(): integer\nreturn x\nend',
                        'show f()\nfun f(): integer\nreturn 1\nend',
-                       'fun f(): list\nreturn [1]\nend','show {"a":1}',
+                       'fun f(): list\nreturn [1]\nend','show {"a":1,"b":true}',
                        'if true\nfun f(): integer\nreturn 1\nend\nend'):
             with self.subTest(source=source),self.assertRaises(NativeError):
                 CEmitter().generate(tree(source),1000)

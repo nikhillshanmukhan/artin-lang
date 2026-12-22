@@ -16,7 +16,7 @@ end
 
 ## Get started
 
-ARTIN v0.7.0 works from source on Python 3.10 or later, with no external runtime packages.
+ARTIN v0.8.0 works from source on Python 3.10 or later, with no external runtime packages.
 
 ```sh
 python artin.py --version
@@ -36,7 +36,7 @@ On Windows, you can use `py -3` in place of `python`.
 
 Run `build-windows.cmd` from the source directory. Python and internet access are required once during the build. The script installs PyInstaller in a local isolated environment, builds `dist/artin.exe`, and smoke-tests the result. The finished executable includes the Python runtime.
 
-Optionally run `install-windows.cmd` to install it to your Windows user profile, append its directory to your user PATH and install ARTIN syntax highlighting for standard Visual Studio Code. Restart the terminal afterward.
+Optionally run `install-windows.cmd` to install it to your Windows user profile, append its directory to your user PATH and install ARTIN language support for standard Visual Studio Code. Restart the terminal afterward.
 
 ```powershell
 artin --version
@@ -66,7 +66,7 @@ The included GitHub Actions workflow tests three operating systems and builds a 
 - UTC date/time utilities, text file operations and encoding.
 - Function and method overloading by arity and type.
 - Conservative optional static checking of known primitive types.
-- Experimental native compilation for typed functions, integers, booleans, text and homogeneous lists.
+- Experimental native compilation for typed functions, scalar-field classes, strings, homogeneous lists and dictionaries.
 - Bounded parallel tasks and runtime/garbage-collection diagnostics.
 - Windows build scripts and VS Code syntax highlighting.
 
@@ -79,7 +79,7 @@ python artin.py native examples/native.artin -o demo
 ./demo
 ```
 
-On Windows, use `artin native examples\native.artin -o demo.exe` and run `.\demo.exe`. To generate C without installing a compiler, use `--emit-c`. Native programs support a statically typed subset with checked 64-bit arithmetic, typed scalar functions, UTF-8 text and homogeneous lists. General ARTIN programs still use the interpreter or VM.
+On Windows, use `artin native examples\native.artin -o demo.exe` and run `.\demo.exe`. To generate C without installing a compiler, use `--emit-c`. Native programs support checked 64-bit arithmetic, typed scalar functions, UTF-8 text, classes, homogeneous lists and dictionaries. General ARTIN programs still use the interpreter or VM.
 
 ```sh
 python artin.py run examples/parallel.artin
@@ -94,6 +94,12 @@ python artin.py debug examples/native_functions.artin
 ```
 
 Use `step`, `continue`, `break LINE`, `print NAME`, `locals`, `list` and `quit` at the debugger prompt. The debugger pauses before a source statement in the tree interpreter, including function bodies and imported source modules. See [DEBUGGER.md](DEBUGGER.md).
+
+## VS Code language features
+
+The local extension includes autocomplete and live compile diagnostics via `artin lsp`. Run the Windows install script with VS Code support, restart VS Code, and open an .artin file. See [EDITOR.md](EDITOR.md) for source installations and configuration.
+
+Project-local packages can now be fingerprinted with `artin pkg lock` and verified with `artin pkg verify`. These commands record installed package versions and SHA-256 source hashes; they do not fetch remote dependencies.
 
 ## Documentation
 

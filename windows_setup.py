@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent
 BUILD_ENV = ROOT / ".build-env"
 DIST = ROOT / "dist"
 EXE = DIST / "artin.exe"
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 EXTENSION = f"artin-language.artin-{VERSION}"
 
 
@@ -47,6 +47,15 @@ def smoke(executable):
     result = run(executable, "run", ROOT / "examples" / "parallel.artin", capture=True)
     if result.stdout.splitlines() != ["42", "123", "81"]:
         raise RuntimeError("Executable failed parallel task example")
+    import io
+    from artin_lsp import write_message, read_message
+    messages = io.BytesIO()
+    for message in ({"id":1,"method":"initialize"}, {"id":2,"method":"shutdown"}, {"method":"exit"}):
+        write_message(messages, {"jsonrpc":"2.0", **message})
+    response = subprocess.run([str(executable),"lsp"],input=messages.getvalue(),
+                              capture_output=True,check=True,timeout=30)
+    if read_message(io.BytesIO(response.stdout))["result"]["serverInfo"]["version"] != VERSION:
+        raise RuntimeError("Executable failed language server smoke test")
     import tempfile
     with tempfile.TemporaryDirectory() as folder:
         result = run(executable, "run", ROOT / "examples" / "native_functions.artin", capture=True)
@@ -56,8 +65,11 @@ def smoke(executable):
                      capture=True, input_text="q\n")
         if "Paused " not in result.stdout or "Debug session ended." not in result.stdout:
             raise RuntimeError("Executable failed debugger smoke test")
+        result = run(executable, "run", ROOT / "examples" / "native_objects.artin", capture=True)
+        if result.stdout.splitlines() != ["Count", "15", '{"Ada": 3, "Alex": 15, "Sam": 8}', "3", "[1, 2]"]:
+            raise RuntimeError("Executable failed native object source smoke test")
         native_c = Path(folder) / "demo.c"
-        run(executable, "native", ROOT / "examples" / "native_functions.artin", "--emit-c", "-o", native_c, capture=True)
+        run(executable, "native", ROOT / "examples" / "native_objects.artin", "--emit-c", "-o", native_c, capture=True)
         if "int main(void)" not in native_c.read_text(encoding="utf-8"):
             raise RuntimeError("Executable failed native C generation")
         target = Path(folder) / "hello.artc"
@@ -124,7 +136,7 @@ def install_extension():
         print(f"VS Code extension already present: {extension_root}")
         return
     shutil.copytree(ROOT / "vscode", extension_root)
-    print("Syntax highlighting installed for standard VS Code. Restart VS Code to load it.")
+    print("ARTIN language support installed for standard VS Code. Restart VS Code to load it.")
 
 
 def install(with_vscode):

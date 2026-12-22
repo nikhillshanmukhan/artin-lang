@@ -1,6 +1,8 @@
-"""ARTIN 0.7.0 — a dependency-free interpreter, bytecode compiler and virtual machine."""
+"""ARTIN 0.8.0 — a dependency-free interpreter, bytecode compiler and virtual machine."""
 import argparse
 import gc
+import hashlib
+from artin_lsp import serve as lsp_serve
 import os
 from concurrent.futures import ThreadPoolExecutor
 from artin_native import build_native
@@ -17,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from artin_stdlib import extended_modules
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 
 
 class ArtinError(Exception):
@@ -1916,6 +1918,50 @@ def list_packages(root):
     return results
 
 
+def package_snapshot(root):
+    result = []
+    for manifest in list_packages(root):
+        folder = root / PACKAGE_DIRECTORY / manifest["name"]
+        if folder.is_symlink() or not folder.is_dir():
+            raise ArtinError("invalid package directory")
+        files = []
+        for path in sorted(folder.rglob("*"), key=lambda p:p.relative_to(folder).as_posix()):
+            if path.is_symlink():
+                raise ArtinError("package contains symbolic link")
+            if path.is_file() and (path.suffix.lower()==".artin" or path==folder/PACKAGE_MANIFEST):
+                relative = path.relative_to(folder).as_posix()
+                content = path.read_bytes()
+                files.append({"path":relative,"sha256":hashlib.sha256(content).hexdigest()})
+        result.append({**manifest,"files":files})
+    return {"format":1,"packages":result}
+
+
+def write_package_lock(root):
+    root = root.resolve()
+    target = root / "artin.lock.json"
+    if target.is_symlink():
+        raise ArtinError("package lock cannot be a symbolic link")
+    snapshot = package_snapshot(root)
+    with tempfile.TemporaryDirectory(dir=root) as temp:
+        stage = Path(temp)/"artin.lock.json"
+        stage.write_text(json.dumps(snapshot,indent=2,sort_keys=True)+"\n",encoding="utf-8")
+        os.replace(stage,target)
+    return target
+
+
+def verify_package_lock(root):
+    target = root / "artin.lock.json"
+    if target.is_symlink():
+        raise ArtinError("package lock cannot be a symbolic link")
+    try:
+        expected = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError,ValueError) as error:
+        raise ArtinError(f"cannot read package lock: {error}") from None
+    if expected != package_snapshot(root):
+        raise ArtinError("package lock mismatch: installed packages have changed")
+    return len(expected["packages"])
+
+
 def resolve_package(name, base):
     name=package_name(name)
     root=find_project(base)
@@ -1968,6 +2014,9 @@ def main(argv=None):
     add = pkg_sub.add_parser("add", help="install a package from a local directory")
     add.add_argument("directory", type=Path)
     pkg_sub.add_parser("list", help="list project-local packages")
+    pkg_sub.add_parser("lock", help="record local package versions and source hashes")
+    pkg_sub.add_parser("verify", help="verify installed sources against the package lock")
+    sub.add_parser("lsp", help="start the ARTIN language server on standard input/output")
     interactive = sub.add_parser("shell", help="start the interactive console")
     interactive.add_argument("--max-steps", type=int, default=1_000_000)
     args = parser.parse_args(argv)
@@ -1976,7 +2025,9 @@ def main(argv=None):
         parser.error("--max-steps must be positive")
     try:
         trace = (lambda message: print(message, file=sys.stderr)) if getattr(args,"trace",False) else None
-        if args.command == "init":
+        if args.command == "lsp":
+            return lsp_serve(sys.stdin.buffer, sys.stdout.buffer, compile_source, lex, KEYWORDS)
+        elif args.command == "init":
             created = init_project(args.directory, args.name)
             print(f"Created project {created}")
         elif args.command == "pkg":
@@ -1984,6 +2035,10 @@ def main(argv=None):
             if args.pkg_action == "add":
                 manifest = install_package(root, args.directory)
                 print(f"Installed {manifest['name']} {manifest['version']}")
+            elif args.pkg_action == "lock":
+                print(f"Created {write_package_lock(root)}")
+            elif args.pkg_action == "verify":
+                print(f"Verified {verify_package_lock(root)} package(s)")
             else:
                 for manifest in list_packages(root):
                     print(f"{manifest['name']} {manifest['version']}")

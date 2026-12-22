@@ -1,4 +1,4 @@
-# ARTIN 0.7.0
+# ARTIN 0.8.0
 
 **The Art of Programming**
 
@@ -6,7 +6,7 @@ ARTIN is an experimental general-purpose programming language. Its name combines
 
 ## Getting started
 
-Install Python 3.10 or later if it is missing. Extract this archive, then open a terminal in the extracted `ARTIN-v0.7.0` directory.
+Install Python 3.10 or later if it is missing. Extract this archive, then open a terminal in the extracted `ARTIN-v0.8.0` directory.
 
 Windows PowerShell:
 
@@ -427,3 +427,12 @@ The experimental `artin native` command generates portable C and invokes GCC or 
 The native compiler accepts typed top-level scalar functions (including recursion), UTF-8 text variables and homogeneous nonempty lists of integers, booleans or text. List indexing, mutation, concatenation, equality and for loops are supported. See [NATIVE.md](NATIVE.md) for the subset and limits.
 
 Use `artin debug FILE` for statement-level stepping, breakpoints and read-only inspection of visible variables. See [DEBUGGER.md](DEBUGGER.md).
+
+
+## New in 0.8.0
+
+Native compilation accepts top-level classes with scalar fields, typed methods and constructors, homogeneous dictionaries, list append/pop, and dictionary key iteration. Native inheritance and dynamic mixed element types remain unsupported. See [NATIVE.md](NATIVE.md).
+
+The stdio language server provides syntax/type diagnostics and completion suggestions, with a local VS Code client. See [EDITOR.md](EDITOR.md).
+
+`artin pkg lock` writes `artin.lock.json` containing installed package identity and SHA-256 hashes of their source and manifest files. `artin pkg verify` compares the current installation against the lock and exits with an error if it differs. Run lock again intentionally after changing dependencies. This is a local integrity check, not a signature or registry.

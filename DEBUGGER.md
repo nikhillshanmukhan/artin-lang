@@ -1,4 +1,4 @@
-# ARTIN source debugger (v0.7.0)
+# ARTIN source debugger (v0.8.0)
 
 Start a debug session:
 

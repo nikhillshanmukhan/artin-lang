@@ -32,11 +32,13 @@ jobs:
       - run: python artin.py run examples/database.artin
       - run: python artin.py run examples/parallel.artin
       - run: python artin.py run examples/native_functions.artin
-      - run: python artin.py native examples/native_functions.artin --emit-c -o demo.c
+      - run: python artin.py run examples/native_objects.artin
+      - run: python artin.py native examples/native_objects.artin --emit-c -o demo.c
       - if: runner.os == 'Linux'
         run: |
-          python artin.py native examples/native_functions.artin -o demo
+          python artin.py native examples/native_objects.artin -o demo
           ./demo
+      - run: node --check vscode/extension.js
       - run: python artin.py compile examples/hello.artin -o hello.artc
       - run: python artin.py exec hello.artc
   windows:

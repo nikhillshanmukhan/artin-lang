@@ -59,7 +59,7 @@ OBJECTS = r'''
 #include <stddef.h>
 typedef struct { const char *data; size_t len; } Text;
 typedef union { int64_t i; Text s; } Cell;
-typedef struct { size_t len; Cell *items; } List;
+typedef struct { size_t len, cap; Cell *items; } List;
 typedef struct Allocation { struct Allocation *next; void *data; } Allocation;
 static Allocation *allocations;
 static size_t allocated;
@@ -116,7 +116,7 @@ static Text text_index(Text t, int64_t i, int l) {
 static List *list_new(size_t n, int l) {
     if (n > SIZE_MAX/sizeof(Cell)) fail(l,"list too large");
     List *p=allocate(sizeof *p,l);
-    p->len=n; p->items=allocate(n*sizeof(Cell),l); return p;
+    p->len=n; p->cap=n; p->items=allocate(n*sizeof(Cell),l); return p;
 }
 static List *list_copy(List *p,int l) {
     List *q=list_new(p->len,l); memcpy(q->items,p->items,p->len*sizeof(Cell)); return q;
@@ -161,6 +161,63 @@ static void print_list(List *p,int kind) {
     }
     putchar(']');
 }
+static void list_reserve(List *p,size_t n,int l) {
+    if(n<=p->cap) return;
+    size_t cap=p->cap ? p->cap : 1;
+    while(cap<n) {
+        if(cap>SIZE_MAX/2) fail(l,"list too large");
+        cap*=2;
+    }
+    if(cap>SIZE_MAX/sizeof(Cell)) fail(l,"list too large");
+    Cell *data=allocate(cap*sizeof(Cell),l);
+    memcpy(data,p->items,p->len*sizeof(Cell)); p->items=data; p->cap=cap;
+}
+static int64_t list_append(List *p,Cell v,int l) {
+    list_reserve(p,p->len+1,l); p->items[p->len++]=v; return 0;
+}
+static Cell list_pop(List *p,int l) {
+    if(!p->len) fail(l,"pop from empty list"); return p->items[--p->len];
+}
+typedef struct { List *keys; List *values; } Dict;
+static Dict *dict_new(int l) {
+    Dict *d=allocate(sizeof *d,l); d->keys=list_new(0,l); d->values=list_new(0,l); return d;
+}
+static size_t dict_find(Dict *d,Text k) {
+    for(size_t i=0;i<d->keys->len;i++) if(text_equal(d->keys->items[i].s,k)) return i;
+    return d->keys->len;
+}
+static Cell dict_get(Dict *d,Text k,int l) {
+    size_t i=dict_find(d,k); if(i==d->keys->len) fail(l,"dictionary key not found");
+    return d->values->items[i];
+}
+static int64_t dict_set(Dict *d,Text k,Cell v,int l) {
+    size_t i=dict_find(d,k);
+    if(i==d->keys->len) {
+        list_append(d->keys,(Cell){.s=k},l); list_append(d->values,v,l);
+    } else d->values->items[i]=v;
+    return 0;
+}
+static int dict_equal(Dict *a,Dict *b,int kind) {
+    if(a->keys->len!=b->keys->len) return 0;
+    for(size_t i=0;i<a->keys->len;i++) {
+        size_t j=dict_find(b,a->keys->items[i].s);
+        if(j==b->keys->len) return 0;
+        Cell x=a->values->items[i],y=b->values->items[j];
+        if(kind==2 ? !text_equal(x.s,y.s) : x.i!=y.i) return 0;
+    }
+    return 1;
+}
+static void print_dict(Dict *d,int kind) {
+    putchar('{');
+    for(size_t i=0;i<d->keys->len;i++) {
+        if(i) fputs(", ",stdout);
+        print_text(d->keys->items[i].s,1); fputs(": ",stdout);
+        if(kind==2) print_text(d->values->items[i].s,1);
+        else if(kind==1) fputs(d->values->items[i].i?"true":"false",stdout);
+        else printf("%" PRId64,d->values->items[i].i);
+    }
+    putchar('}');
+}
 static void enter(int l) { if (++depth>256) fail(l,"native recursion depth exceeded"); }
 '''
 
@@ -173,6 +230,8 @@ class CEmitter:
         self.scopes = [{}]
         self.serial = 0
         self.return_type = None
+        self.classes = {}
+        self.owner = None
 
     def error(self, line, message):
         raise NativeError(f"line {line}: {message}")
@@ -188,10 +247,12 @@ class CEmitter:
         return next((scope[name] for scope in reversed(self.scopes) if name in scope), None)
 
     def require(self, actual, expected, line):
-        if actual != expected and not (expected == "list" and actual.startswith("list:")):
+        if actual != expected and not (expected in ("list","dictionary") and actual.startswith(expected+":")):
             self.error(line, f"native backend expects {expected}, got {actual}")
 
     def ctype(self, typ):
+        if typ.startswith("obj:"): return self.classes[typ[4:]]["cname"]+" *"
+        if typ.startswith("dictionary:"): return "Dict *"
         return "Text" if typ=="text" else "List *" if typ.startswith("list:") else "int64_t"
 
     def kind(self, typ):
@@ -213,6 +274,7 @@ class CEmitter:
         tag, line, *a = node
         if tag == "literal":
             v = a[0]
+            if v is None: return "null","0"
             if type(v) is bool:
                 return "boolean", str(int(v))
             if type(v) is int and 0 <= v <= (1 << 63)-1:
@@ -239,16 +301,48 @@ class CEmitter:
                 self.require(t,typ,line)
                 self.emit(f"{var}->items[{i}].{self.cell(typ)}={v};")
             return "list:"+typ,var
+        if tag == "dict":
+            if not a[0]: self.error(line,"native dictionaries require at least one scalar value")
+            var=self.fresh(); self.emit(f"Dict *{var}=dict_new({line});")
+            typ=None
+            for key,value in a[0]:
+                kt,k=self.value(key); self.require(kt,"text",line)
+                vt,v=self.value(value)
+                if vt not in self.SCALARS: self.error(line,"native dictionary values must be scalar")
+                if typ is None: typ=vt
+                self.require(vt,typ,line)
+                self.emit(f"dict_set({var},{k},(Cell){{.{self.cell(typ)}={v}}},{line});")
+            return "dictionary:"+typ,var
         if tag == "index":
             typ,v=self.value(a[0])
             kt,k=self.value(a[1])
+            if typ.startswith("dictionary:"):
+                self.require(kt,"text",line)
+                elem=typ.split(":")[1]
+                return elem,f"dict_get({v},{k},{line}).{self.cell(elem)}"
             self.require(kt,"integer",line)
             if typ=="text": return "text",f"text_index({v},{k},{line})"
             if typ.startswith("list:"):
                 elem=typ[5:]
                 return elem,f"{v}->items[index_of({k},{v}->len,{line})].{self.cell(elem)}"
             self.error(line,"native indexing expects text or list")
+        if tag == "member":
+            typ,v=self.value(a[0]); ft,field,_=self.member_field(typ,a[1],line)
+            return ft,f"{v}->{field}"
         if tag == "call":
+            if a[0][0]=="member":
+                receiver,name=a[0][2:]
+                typ,v=self.value(receiver)
+                if not typ.startswith("obj:"): self.error(line,"native method expects an object")
+                cls=typ[4:]
+                if name.startswith("_") and self.owner!=cls: self.error(line,f"private native method '{name}'")
+                entry=self.classes[cls]["methods"].get(name)
+                if not entry: self.error(line,f"unknown native method '{name}'")
+                cname,types,ret=entry
+                args=[self.value(x) for x in a[1]]
+                if len(args)!=len(types): self.error(line,f"wrong number of arguments to '{name}'")
+                for (t,_),expected in zip(args,types): self.require(t,expected,line)
+                return ret,f"{cname}({','.join([v]+[r for _,r in args])})"
             if a[0][0]!="name": self.error(line,"native calls require a named function")
             name=a[0][2]
             if self.lookup(name): self.error(line,f"'{name}' is a variable, not a native function")
@@ -258,7 +352,27 @@ class CEmitter:
                 typ,v=args[0]
                 if typ=="text": return "integer",f"text_length({v})"
                 if typ.startswith("list:"): return "integer",f"(int64_t){v}->len"
-                self.error(line,"length expects text or list")
+                if typ.startswith("dictionary:"): return "integer",f"(int64_t){v}->keys->len"
+                self.error(line,"length expects text, list or dictionary")
+            if name in ("append","pop","keys") and name not in self.functions:
+                if not args: self.error(line,f"{name} expects arguments")
+                typ,v=args[0]
+                if name=="keys":
+                    if len(args)!=1 or not typ.startswith("dictionary:"): self.error(line,"keys expects dictionary")
+                    return "list:text",f"list_copy({v}->keys,{line})"
+                if not typ.startswith("list:"): self.error(line,f"{name} expects list")
+                elem=typ[5:]
+                if name=="pop":
+                    if len(args)!=1: self.error(line,"pop expects one argument")
+                    return elem,f"list_pop({v},{line}).{self.cell(elem)}"
+                if len(args)!=2: self.error(line,"append expects two arguments")
+                rt,r=args[1]; self.require(rt,elem,line)
+                return "null",f"list_append({v},(Cell){{.{self.cell(elem)}={r}}},{line})"
+            if name in self.classes:
+                meta=self.classes[name]; types=meta.get("types",[])
+                if len(args)!=len(types): self.error(line,f"wrong number of constructor arguments to '{name}'")
+                for (t,_),expected in zip(args,types): self.require(t,expected,line)
+                return "obj:"+name,f"{meta['ctor']}({','.join(v for _,v in args)})"
             entry=self.functions.get(name)
             if not entry: self.error(line,f"unknown native function '{name}'")
             cname,types,ret=entry
@@ -287,6 +401,7 @@ class CEmitter:
                 if lt!=rt: self.error(line,"native equality requires matching types")
                 if lt=="text": v=f"text_equal({l},{r})"
                 elif lt.startswith("list:"): v=f"list_equal({l},{r},{self.kind(lt)})"
+                elif lt.startswith("dictionary:"): v=f"dict_equal({l},{r},{self.kind(lt)})"
                 else: v=f"({l} == {r})"
                 return "boolean",f"!({v})" if op=="!=" else v
             if op=="+" and lt==rt=="text": return "text",f"concat({l},{r},{line})"
@@ -306,25 +421,95 @@ class CEmitter:
 
     def function(self,node):
         _,line,name,params,types,ret,body=node
-        if name in self.functions or self.lookup(name) or name=="length":
+        if name in self.functions or name in self.classes or self.lookup(name) or name=="length":
             self.error(line,f"duplicate or reserved native function '{name}'")
         if ret not in self.SCALARS or any(t not in self.SCALARS for t in types):
             self.error(line,"native functions require integer, boolean or text parameter and return annotations")
         cname=self.fresh()
         self.functions[name]=(cname,types,ret)
-        saved_lines,saved_scopes,saved_ret=self.lines,self.scopes,self.return_type
-        self.lines,self.scopes,self.return_type=[],[{}],ret
+        self.emit_function(cname,params,types,ret,body,line)
+
+    def member_field(self,typ,name,line):
+        if not typ.startswith("obj:"): self.error(line,"native member expects an object")
+        owner=typ[4:]
+        if name.startswith("_") and self.owner!=owner:
+            self.error(line,f"private native member '{name}'")
+        entry=self.classes[owner]["fields"].get(name)
+        if not entry: self.error(line,f"unknown native field '{name}'")
+        return entry
+
+    def method_signature(self, cname, types, ret, owner=None):
+        args=([self.classes[owner]["cname"]+" *"] if owner else [])+[self.ctype(t) for t in types]
+        return f"static {self.ctype(ret)} {cname}({', '.join(args) or 'void'});"
+
+    def class_definition(self,node):
+        _,line,name,base,fields,methods=node
+        if base[0]!="literal" or base[2] is not None:
+            self.error(line,"native inheritance is not supported")
+        if name in self.classes or name in self.functions or self.lookup(name):
+            self.error(line,f"duplicate native class '{name}'")
+        cname=self.fresh(); ctor=self.fresh()
+        meta={"cname":cname,"ctor":ctor,"fields":{},"methods":{}}
+        self.classes[name]=meta
+        field_lines=[]
+        for field,typ,const,initializer in fields:
+            if field in meta["fields"] or typ not in self.SCALARS:
+                self.error(line,"native fields require unique names and scalar annotations")
+            cfield=self.fresh()
+            meta["fields"][field]=(typ,cfield,const)
+            field_lines.append(f"{self.ctype(typ)} {cfield};")
+        self.definitions.append(f"typedef struct {{ {' '.join(field_lines) or 'int unused;'} }} {cname};")
+        for method,params,types,ret,body in methods:
+            ret=("null" if method=="init" and ret is None else ret)
+            if method in meta["methods"] or method in meta["fields"]:
+                self.error(line,"native methods cannot overload or conflict with a field")
+            if ret not in self.SCALARS+("null",) or any(t not in self.SCALARS for t in types):
+                self.error(line,"native methods require scalar annotations and a scalar or null return")
+            if method=="init" and ret!="null": self.error(line,"native constructor must return null")
+            cm=self.fresh()
+            meta["methods"][method]=(cm,types,ret)
+            self.definitions.append(self.method_signature(cm,types,ret,name))
+        init=meta["methods"].get("init")
+        meta["types"]=init[1] if init else []
+        self.definitions.append(f"static {cname} *{ctor}({', '.join(self.ctype(t) for t in meta['types']) or 'void'});")
+        for method,params,types,ret,body in methods:
+            cm,_,ret=meta["methods"][method]
+            self.emit_function(cm,params,types,ret,body,line,owner=name)
+        saved_lines,saved_scopes,saved_ret,saved_owner=self.lines,self.scopes,self.return_type,self.owner
+        self.lines,self.scopes,self.return_type,self.owner=[],[{}],None,name
+        args=[(self.ctype(t),self.fresh()) for t in meta["types"]]
+        instance=self.fresh()
+        self.emit(f"enter({line});")
+        self.emit(f"{cname} *{instance}=allocate(sizeof({cname}),{line});")
+        for field,typ,const,initializer in fields:
+            actual,value=self.value(initializer)
+            self.require(actual,typ,line)
+            self.emit(f"{instance}->{meta['fields'][field][1]}={value};")
+        if init:
+            self.emit(f"{init[0]}({','.join([instance]+[v for _,v in args])});")
+        self.emit(f"--depth; return {instance};")
+        signature=', '.join(f"{t} {v}" for t,v in args) or 'void'
+        self.definitions.append(f"static {cname} *{ctor}({signature}) {{\n"+"\n".join(self.lines)+"\n}")
+        self.lines,self.scopes,self.return_type,self.owner=saved_lines,saved_scopes,saved_ret,saved_owner
+
+    def emit_function(self,cname,params,types,ret,body,line,owner=None):
+        saved_lines,saved_scopes,saved_ret,saved_owner=self.lines,self.scopes,self.return_type,self.owner
+        self.lines,self.scopes,self.return_type,self.owner=[],[{}],ret,owner
         args=[]
+        if owner:
+            var=self.fresh()
+            self.scopes[0]["self"]=("obj:"+owner,var,True)
+            args.append(f"{self.ctype('obj:'+owner)} {var}")
         for n,t in zip(params,types):
             var=self.fresh()
             self.scopes[0][n]=(t,var,False)
             args.append(f"{self.ctype(t)} {var}")
         self.emit(f"enter({line});")
         for stmt in body: self.statement(stmt)
-        self.emit(f'fail({line},"native function ended without return");')
-        self.emit("return "+("text(\"\",0)" if ret=="text" else "0")+";")
+        if ret!="null": self.emit(f'fail({line},"native function ended without return");')
+        self.emit("--depth; return "+("text(\"\",0)" if ret=="text" else "0")+";")
         self.definitions.append(f"static {self.ctype(ret)} {cname}({', '.join(args) or 'void'}) {{\n"+"\n".join(self.lines)+"\n}")
-        self.lines,self.scopes,self.return_type=saved_lines,saved_scopes,saved_ret
+        self.lines,self.scopes,self.return_type,self.owner=saved_lines,saved_scopes,saved_ret,saved_owner
 
     def statement(self,node):
         tag,line,*a=node
@@ -338,9 +523,9 @@ class CEmitter:
                 name,value=a
                 annotation,constant=None,False
                 existing=self.lookup(name)
-            if name in self.functions: self.error(line,f"cannot replace native function '{name}'")
+            if name in self.functions or name in self.classes: self.error(line,f"cannot replace native definition '{name}'")
             typ,v=self.expr(value)
-            if annotation is not None: self.require(typ,annotation,line)
+            if annotation is not None: self.require(typ,"obj:"+annotation if annotation in self.classes else annotation,line)
             if existing:
                 self.require(typ,existing[0],line)
                 if existing[2]: self.error(line,f"cannot assign to constant '{name}'")
@@ -354,13 +539,25 @@ class CEmitter:
             typ,v=self.expr(a[0])
             if typ=="text": self.emit(f"print_text({v},0); putchar(10);")
             elif typ.startswith("list:"): self.emit(f"print_list({v},{self.kind(typ)}); putchar(10);")
+            elif typ.startswith("dictionary:"): self.emit(f"print_dict({v},{self.kind(typ)}); putchar(10);")
+            elif typ.startswith("obj:"): self.emit(f'(void)({v}); puts("<{typ[4:]} object>");')
+            elif typ=="null": self.emit(f'(void)({v}); puts("null");')
             elif typ=="boolean": self.emit(f'puts(({v}) ? "true" : "false");')
             else: self.emit(f'printf("%" PRId64 "\\n", (int64_t)({v}));')
+        elif tag=="setmember":
+            typ,v=self.value(a[0]); ft,field,const=self.member_field(typ,a[1],line)
+            if const: self.error(line,f"cannot assign to constant field '{a[1]}'")
+            rt,r=self.value(a[2]); self.require(rt,ft,line)
+            self.emit(f"{v}->{field}={r};")
         elif tag=="setindex":
             typ,v=self.value(a[0]); kt,k=self.value(a[1]); rt,r=self.value(a[2])
-            if not typ.startswith("list:"): self.error(line,"native indexed assignment expects list")
-            self.require(kt,"integer",line); self.require(rt,typ[5:],line)
-            self.emit(f"{v}->items[index_of({k},{v}->len,{line})].{self.cell(rt)} = {r};")
+            if typ.startswith("dictionary:"):
+                self.require(kt,"text",line); self.require(rt,typ.split(":")[1],line)
+                self.emit(f"dict_set({v},{k},(Cell){{.{self.cell(rt)}={r}}},{line});")
+            elif typ.startswith("list:"):
+                self.require(kt,"integer",line); self.require(rt,typ[5:],line)
+                self.emit(f"{v}->items[index_of({k},{v}->len,{line})].{self.cell(rt)} = {r};")
+            else: self.error(line,"native indexed assignment expects list or dictionary")
         elif tag=="if":
             typ,cond=self.expr(a[0]); self.require(typ,"boolean",line)
             self.emit(f"if ({cond}) {{"); self.block(a[1]); self.emit("} else {"); self.block(a[2]); self.emit("}")
@@ -380,7 +577,9 @@ class CEmitter:
         elif tag=="for":
             name,iterable,body=a
             typ,v=self.value(iterable)
-            if not typ.startswith("list:"): self.error(line,"native for expects a list")
+            if typ.startswith("dictionary:"):
+                typ,v="list:text",f"{v}->keys"
+            if not typ.startswith("list:"): self.error(line,"native for expects list or dictionary")
             elem=typ[5:]
             _,copy=self.temp(typ,f"list_copy({v},{line})")
             i=self.fresh(); var=self.fresh()
@@ -404,6 +603,8 @@ class CEmitter:
         for node in tree:
             if node[0]=="fun":
                 self.function(node)
+            elif node[0]=="class":
+                self.class_definition(node)
             else: self.statement(node)
         return PRELUDE.replace("@STEPS@",str(max_steps))+OBJECTS+"\n"+"\n".join(self.definitions)+"\nint main(void) {\n    if (atexit(cleanup)!=0) return 1;\n"+"\n".join(self.lines)+"\n    return 0;\n}\n"
 

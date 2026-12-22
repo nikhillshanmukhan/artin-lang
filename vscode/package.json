@@ -1,17 +1,65 @@
 {
   "name": "artin",
   "displayName": "ARTIN Language",
-  "description": "Syntax highlighting for the ARTIN programming language",
-  "version": "0.7.0",
+  "description": "Syntax highlighting, diagnostics and completion for ARTIN",
+  "version": "0.8.0",
   "publisher": "artin-language",
-  "engines": {"vscode": "^1.75.0"},
-  "categories": ["Programming Languages"],
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
   "contributes": {
     "languages": [
-      {"id": "artin", "aliases": ["ARTIN", "Artin"], "extensions": [".artin"], "configuration": "./language-configuration.json"}
+      {
+        "id": "artin",
+        "aliases": [
+          "ARTIN",
+          "Artin"
+        ],
+        "extensions": [
+          ".artin"
+        ],
+        "configuration": "./language-configuration.json"
+      }
     ],
     "grammars": [
-      {"language": "artin", "scopeName": "source.artin", "path": "./syntaxes/artin.tmLanguage.json"}
-    ]
+      {
+        "language": "artin",
+        "scopeName": "source.artin",
+        "path": "./syntaxes/artin.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "ARTIN",
+      "properties": {
+        "artin.serverPath": {
+          "type": "string",
+          "default": "artin",
+          "description": "ARTIN executable or Python interpreter path. Reload the window after changing.",
+          "scope": "machine"
+        },
+        "artin.serverArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Arguments before lsp, for example the absolute path of artin.py when serverPath is Python.",
+          "scope": "machine"
+        }
+      }
+    }
+  },
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:artin"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "ARTIN launches a local language server executable."
+    }
   }
 }
