@@ -16,7 +16,7 @@ end
 
 ## Get started
 
-ARTIN v0.8.0 works from source on Python 3.10 or later, with no external runtime packages.
+ARTIN v0.9.0 works from source on Python 3.10 or later, with no external runtime packages.
 
 ```sh
 python artin.py --version
@@ -66,7 +66,7 @@ The included GitHub Actions workflow tests three operating systems and builds a 
 - UTC date/time utilities, text file operations and encoding.
 - Function and method overloading by arity and type.
 - Conservative optional static checking of known primitive types.
-- Experimental native compilation for typed functions, scalar-field classes, strings, homogeneous lists and dictionaries.
+- Experimental native compilation for typed functions, single inheritance and virtual methods, decimals, strings, homogeneous lists and dictionaries.
 - Bounded parallel tasks and runtime/garbage-collection diagnostics.
 - Windows build scripts and VS Code syntax highlighting.
 
@@ -79,7 +79,7 @@ python artin.py native examples/native.artin -o demo
 ./demo
 ```
 
-On Windows, use `artin native examples\native.artin -o demo.exe` and run `.\demo.exe`. To generate C without installing a compiler, use `--emit-c`. Native programs support checked 64-bit arithmetic, typed scalar functions, UTF-8 text, classes, homogeneous lists and dictionaries. General ARTIN programs still use the interpreter or VM.
+On Windows, use `artin native examples\native.artin -o demo.exe` and run `.\demo.exe`. To generate C without installing a compiler, use `--emit-c`. Native programs support checked 64-bit arithmetic, floating-point decimals, typed functions, UTF-8 text, classes with single inheritance, homogeneous lists and dictionaries. General ARTIN programs still use the interpreter or VM.
 
 ```sh
 python artin.py run examples/parallel.artin
@@ -97,9 +97,9 @@ Use `step`, `continue`, `break LINE`, `print NAME`, `locals`, `list` and `quit` 
 
 ## VS Code language features
 
-The local extension includes autocomplete and live compile diagnostics via `artin lsp`. Run the Windows install script with VS Code support, restart VS Code, and open an .artin file. See [EDITOR.md](EDITOR.md) for source installations and configuration.
+The local extension includes autocomplete, same-file definition navigation, hover information, document outline and live compile diagnostics via `artin lsp`. Run the Windows install script with VS Code support, restart VS Code, and open an .artin file. See [EDITOR.md](EDITOR.md) for source installations and configuration.
 
-Project-local packages can now be fingerprinted with `artin pkg lock` and verified with `artin pkg verify`. These commands record installed package versions and SHA-256 source hashes; they do not fetch remote dependencies.
+Project-local packages can now be fingerprinted with `artin pkg lock` and verified with `artin pkg verify`. These commands record installed package versions and SHA-256 source hashes. Local versioned registries support `pkg publish`, `pkg search` and `pkg fetch`; see [REGISTRY.md](REGISTRY.md). A hosted public service is not included.
 
 ## Documentation
 

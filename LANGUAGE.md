@@ -1,4 +1,4 @@
-# ARTIN 0.8.0
+# ARTIN 0.9.0
 
 **The Art of Programming**
 
@@ -6,7 +6,7 @@ ARTIN is an experimental general-purpose programming language. Its name combines
 
 ## Getting started
 
-Install Python 3.10 or later if it is missing. Extract this archive, then open a terminal in the extracted `ARTIN-v0.8.0` directory.
+Install Python 3.10 or later if it is missing. Extract this archive, then open a terminal in the extracted `ARTIN-v0.9.0` directory.
 
 Windows PowerShell:
 
@@ -436,3 +436,12 @@ Native compilation accepts top-level classes with scalar fields, typed methods a
 The stdio language server provides syntax/type diagnostics and completion suggestions, with a local VS Code client. See [EDITOR.md](EDITOR.md).
 
 `artin pkg lock` writes `artin.lock.json` containing installed package identity and SHA-256 hashes of their source and manifest files. `artin pkg verify` compares the current installation against the lock and exits with an error if it differs. Run lock again intentionally after changing dependencies. This is a local integrity check, not a signature or registry.
+
+
+## New in 0.9.0
+
+Native compilation supports single inheritance from a previously declared base class, signature-preserving virtual method overrides, explicit `super.method()` calls, class-typed variables/parameters/returns, and 64-bit floating-point decimals. Replaced collection buffers and completed loop snapshots are reclaimed, and `--heap-mib` controls the native allocation ceiling. See [NATIVE.md](NATIVE.md).
+
+Local registry commands publish, list and install exact release versions with source fingerprints. See [REGISTRY.md](REGISTRY.md).
+
+The language server adds same-file definition navigation, declaration hover, completion kinds and a document outline. See [EDITOR.md](EDITOR.md).

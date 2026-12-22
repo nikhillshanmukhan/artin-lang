@@ -1,4 +1,4 @@
-"""ARTIN 0.8.0 — a dependency-free interpreter, bytecode compiler and virtual machine."""
+"""ARTIN 0.9.0 — a dependency-free interpreter, bytecode compiler and virtual machine."""
 import argparse
 import gc
 import hashlib
@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from artin_stdlib import extended_modules
 
-VERSION = "0.8.0"
+VERSION = "0.9.0"
 
 
 class ArtinError(Exception):
@@ -1918,22 +1918,94 @@ def list_packages(root):
     return results
 
 
+def source_fingerprint(folder):
+    files = []
+    for path in sorted(folder.rglob("*"), key=lambda p:p.relative_to(folder).as_posix()):
+        if path.is_symlink():
+            raise ArtinError("package contains symbolic link")
+        if path.is_file() and (path.suffix.lower()==".artin" or path==folder/PACKAGE_MANIFEST):
+            files.append({"path":path.relative_to(folder).as_posix(),
+                          "sha256":hashlib.sha256(path.read_bytes()).hexdigest()})
+    return files
+
+
 def package_snapshot(root):
     result = []
     for manifest in list_packages(root):
         folder = root / PACKAGE_DIRECTORY / manifest["name"]
         if folder.is_symlink() or not folder.is_dir():
             raise ArtinError("invalid package directory")
-        files = []
-        for path in sorted(folder.rglob("*"), key=lambda p:p.relative_to(folder).as_posix()):
-            if path.is_symlink():
-                raise ArtinError("package contains symbolic link")
-            if path.is_file() and (path.suffix.lower()==".artin" or path==folder/PACKAGE_MANIFEST):
-                relative = path.relative_to(folder).as_posix()
-                content = path.read_bytes()
-                files.append({"path":relative,"sha256":hashlib.sha256(content).hexdigest()})
-        result.append({**manifest,"files":files})
+        result.append({**manifest,"files":source_fingerprint(folder)})
     return {"format":1,"packages":result}
+
+REGISTRY_RECORD = "artin.registry.json"
+
+
+def registry_release(registry, name, version):
+    name = package_name(name)
+    if not isinstance(version,str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",version):
+        raise ArtinError("registry version must have the form major.minor.patch")
+    registry = registry.resolve()
+    parent = registry/name
+    target = parent/version
+    if parent.is_symlink() or target.is_symlink():
+        raise ArtinError("registry release cannot contain symbolic links")
+    return target
+
+
+def publish_registry(registry, source):
+    registry,source = registry.resolve(),source.resolve()
+    if registry.is_relative_to(source) or source.is_relative_to(registry):
+        raise ArtinError("registry and package source must be separate directories")
+    manifest=read_manifest(source)
+    target=registry_release(registry,manifest["name"],manifest["version"])
+    if target.exists(): raise ArtinError("registry version already exists")
+    target.parent.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".artin-publish-",dir=registry) as temp:
+        stage=Path(temp)
+        install_package(stage,source)
+        package=stage/PACKAGE_DIRECTORY/manifest["name"]
+        record={**manifest,"format":1,"files":source_fingerprint(package)}
+        (package/REGISTRY_RECORD).write_text(json.dumps(record,indent=2,sort_keys=True)+"\n",encoding="utf-8")
+        if target.exists() or target.is_symlink(): raise ArtinError("registry version already exists")
+        package.rename(target)
+    return manifest
+
+
+def read_registry_release(registry,name,version):
+    folder=registry_release(registry,name,version)
+    if not folder.is_dir(): raise ArtinError("registry release not found")
+    manifest=read_manifest(folder)
+    if manifest["name"]!=name or manifest["version"]!=version:
+        raise ArtinError("registry manifest does not match release path")
+    record_path=folder/REGISTRY_RECORD
+    if record_path.is_symlink(): raise ArtinError("registry record cannot be a symbolic link")
+    try: record=json.loads(record_path.read_text(encoding="utf-8"))
+    except (OSError,ValueError) as error: raise ArtinError(f"cannot read registry record: {error}") from None
+    if record!={**manifest,"format":1,"files":source_fingerprint(folder)}:
+        raise ArtinError("registry release integrity mismatch")
+    return folder,manifest
+
+
+def list_registry(registry):
+    registry=registry.resolve()
+    if not registry.is_dir(): return []
+    results=[]
+    for name in sorted(registry.iterdir()):
+        if name.name.startswith("."): continue
+        if name.is_symlink(): raise ArtinError("registry contains symbolic link")
+        if not name.is_dir(): continue
+        for version in sorted(name.iterdir()):
+            if version.is_symlink(): raise ArtinError("registry contains symbolic link")
+            if version.is_dir() and (version/REGISTRY_RECORD).is_file():
+                _,manifest=read_registry_release(registry,name.name,version.name)
+                results.append(manifest)
+    return results
+
+
+def fetch_registry(root,registry,name,version):
+    folder,manifest=read_registry_release(registry,name,version)
+    return install_package(root,folder)
 
 
 def write_package_lock(root):
@@ -1995,6 +2067,7 @@ def main(argv=None):
     native.add_argument("--emit-c", action="store_true")
     native.add_argument("--cc", help="GCC or Clang compiler executable")
     native.add_argument("--max-steps", type=int, default=1_000_000)
+    native.add_argument("--heap-mib", type=int, default=64, help="native heap cap in MiB (1–1024)")
     debug = sub.add_parser("debug", help="interactively debug source statements")
     debug.add_argument("file", type=Path)
     debug.add_argument("-b", "--breakpoint", type=int, action="append", default=[])
@@ -2016,6 +2089,15 @@ def main(argv=None):
     pkg_sub.add_parser("list", help="list project-local packages")
     pkg_sub.add_parser("lock", help="record local package versions and source hashes")
     pkg_sub.add_parser("verify", help="verify installed sources against the package lock")
+    publish = pkg_sub.add_parser("publish", help="publish a version to a local filesystem registry")
+    publish.add_argument("directory", type=Path)
+    publish.add_argument("--registry", type=Path, required=True)
+    search = pkg_sub.add_parser("search", help="list local registry releases")
+    search.add_argument("--registry", type=Path, required=True)
+    fetch = pkg_sub.add_parser("fetch", help="install an exact version from a local registry")
+    fetch.add_argument("name")
+    fetch.add_argument("version")
+    fetch.add_argument("--registry", type=Path, required=True)
     sub.add_parser("lsp", help="start the ARTIN language server on standard input/output")
     interactive = sub.add_parser("shell", help="start the interactive console")
     interactive.add_argument("--max-steps", type=int, default=1_000_000)
@@ -2031,8 +2113,19 @@ def main(argv=None):
             created = init_project(args.directory, args.name)
             print(f"Created project {created}")
         elif args.command == "pkg":
+            if args.pkg_action == "publish":
+                manifest=publish_registry(args.registry,args.directory)
+                print(f"Published {manifest['name']} {manifest['version']}")
+                return 0
+            if args.pkg_action == "search":
+                for manifest in list_registry(args.registry):
+                    print(f"{manifest['name']} {manifest['version']}")
+                return 0
             root = find_project(Path.cwd())
-            if args.pkg_action == "add":
+            if args.pkg_action == "fetch":
+                manifest=fetch_registry(root,args.registry,args.name,args.version)
+                print(f"Installed {manifest['name']} {manifest['version']}")
+            elif args.pkg_action == "add":
                 manifest = install_package(root, args.directory)
                 print(f"Installed {manifest['name']} {manifest['version']}")
             elif args.pkg_action == "lock":
@@ -2056,7 +2149,7 @@ def main(argv=None):
             if output.resolve() == args.file.resolve():
                 raise ArtinError("native output cannot overwrite source")
             tree = Parser(lex(args.file.read_text(encoding="utf-8-sig"))).block()
-            build_native(tree, output, compiler=args.cc, emit_c=args.emit_c, max_steps=max_steps)
+            build_native(tree, output, compiler=args.cc, emit_c=args.emit_c, max_steps=max_steps, heap_mib=args.heap_mib)
             print(f"Compiled {output}")
         elif args.command == "debug":
             source_path = args.file.resolve()

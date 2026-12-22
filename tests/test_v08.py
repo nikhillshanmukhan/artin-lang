@@ -91,7 +91,7 @@ show a[-1]
         self.equivalent('a = ["a"]\nshow pop(a)\nshow a\nappend(a,"b")\nshow a')
 
     def test_class_rejects_unsupported(self):
-        for source in ('class A\nlet n: integer=1\nend\nclass B extends A\nend',
+        for source in ('class A\nlet n: integer=1\nend\nclass B extends A\nlet n: integer=2\nend',
                        'class A\nlet _n: integer=1\nend\nshow A()._n',
                        'class A\nconst n: integer=1\nend\na=A()\na.n=2',
                        'class A\nfun init(): integer\nreturn 1\nend\nend',
@@ -142,7 +142,7 @@ class LSPTests(unittest.TestCase):
             write_message(data,{"jsonrpc":"2.0",**msg})
         r=subprocess.run([sys.executable,"artin.py","lsp"],input=data.getvalue(),capture_output=True,timeout=10)
         self.assertEqual(r.returncode,0,r.stderr)
-        self.assertEqual(read_message(io.BytesIO(r.stdout))["result"]["serverInfo"]["version"],"0.8.0")
+        self.assertEqual(read_message(io.BytesIO(r.stdout))["result"]["serverInfo"]["version"],"0.9.0")
 
     def test_bad_framing(self):
         self.assertEqual(serve(io.BytesIO(b"Content-Length: 999999999\r\n\r\n"),io.BytesIO(),compile_source,lex,KEYWORDS),1)

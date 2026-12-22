@@ -67,9 +67,72 @@ class LanguageServer:
                           "severity":1,"source":"ARTIN","message":message})
         self.send(method="textDocument/publishDiagnostics",params={"uri":uri,"version":version,"diagnostics":items})
 
+    @staticmethod
+    def utf16(value):
+        return len(value.encode("utf-16-le",errors="surrogatepass"))//2
+
+    def token_range(self,source,token):
+        lines=source if isinstance(source,list) else source.split("\n")
+        line=token.line-1
+        start=self.utf16(lines[line][:token.col-1])
+        end=start+self.utf16(str(token.value))
+        return {"start":{"line":line,"character":start},"end":{"line":line,"character":end}}
+
+    def symbols(self,uri):
+        source=self.documents.get(uri,("",None))[0]
+        try: tokens=self.lexer(source)
+        except Exception: return []
+        found=[]
+        lines=source.split("\n")
+        # Lexical outline only; do not guess the target of duplicate declarations.
+        for i,t in enumerate(tokens[:-1]):
+            next_token=tokens[i+1]
+            if t.kind in ("let","const","fun","class","as","for") and next_token.kind=="name":
+                kind={"fun":12,"class":5,"const":14,"as":2}.get(t.kind,13)
+                token=next_token
+            elif t.kind=="name" and next_token.kind=="=" and (i==0 or tokens[i-1].kind=="newline"):
+                token=t; kind=13
+            else: continue
+            location=self.token_range(lines,token)
+            found.append({"name":token.value,"kind":kind,"range":location,"selectionRange":location})
+        return found
+
+    def symbol_at(self,uri,position):
+        source=self.documents.get(uri,("",None))[0]
+        try: tokens=self.lexer(source)
+        except Exception: return None
+        line,character=position["line"],position["character"]
+        for token in tokens:
+            if token.line-1!=line or (token.kind!="name" and token.kind not in self.keywords): continue
+            r=self.token_range(source,token)
+            if r["start"]["line"]==line and r["start"]["character"]<=character<r["end"]["character"]:
+                return token.value
+        return None
+
+    def definition(self,uri,position):
+        name=self.symbol_at(uri,position)
+        matches=[s for s in self.symbols(uri) if s["name"]==name]
+        if len(matches)!=1: return None
+        return {"uri":uri,"range":matches[0]["selectionRange"]}
+
+    def hover(self,uri,position):
+        name=self.symbol_at(uri,position)
+        if not name: return None
+        if name in self.keywords: text=f"ARTIN keyword: {name}"
+        elif name in BUILTINS: text=f"ARTIN built-in function: {name}"
+        else:
+            matches=[s for s in self.symbols(uri) if s["name"]==name]
+            if len(matches)!=1: return None
+            symbol=matches[0]
+            kind={12:"function",5:"class",14:"constant",2:"module alias"}.get(symbol["kind"],"variable")
+            text=f"ARTIN {kind}: {name} (line {symbol['range']['start']['line']+1})"
+        return {"contents":{"kind":"plaintext","value":text}}
+
     def completion(self, uri):
         words = {word:14 for word in self.keywords}
         words.update({word:3 for word in BUILTINS})
+        for item in self.symbols(uri):
+            words[item["name"]]={12:3,5:7,14:21,2:9}.get(item["kind"],6)
         source = self.documents.get(uri,("",None))[0]
         try:
             tokens = self.lexer(source)
@@ -88,8 +151,9 @@ class LanguageServer:
         result = None
         if method=="initialize":
             result={"capabilities":{"textDocumentSync":{"openClose":True,"change":1},
-                                    "completionProvider":{"resolveProvider":False}},
-                    "serverInfo":{"name":"ARTIN Language Server","version":"0.8.0"}}
+                                    "completionProvider":{"resolveProvider":False},"definitionProvider":True,
+                                    "hoverProvider":True,"documentSymbolProvider":True},
+                    "serverInfo":{"name":"ARTIN Language Server","version":"0.9.0"}}
         elif method=="shutdown":
             self.shutdown=True
         elif method=="exit":
@@ -113,6 +177,12 @@ class LanguageServer:
             self.send(method="textDocument/publishDiagnostics",params={"uri":uri,"diagnostics":[]})
         elif method=="textDocument/completion":
             result=self.completion(params["textDocument"]["uri"])
+        elif method=="textDocument/definition":
+            result=self.definition(params["textDocument"]["uri"],params["position"])
+        elif method=="textDocument/hover":
+            result=self.hover(params["textDocument"]["uri"],params["position"])
+        elif method=="textDocument/documentSymbol":
+            result=self.symbols(params["textDocument"]["uri"])
         elif method not in ("initialized","$/cancelRequest","workspace/didChangeConfiguration"):
             if "id" in message:
                 self.send(id=identifier,error={"code":-32601,"message":"method not supported"})

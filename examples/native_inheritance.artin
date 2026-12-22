@@ -1,0 +1,25 @@
+class Shape
+    fun area(): decimal
+        return 0.0
+    end
+    fun describe(): decimal
+        return self.area()
+    end
+end
+class Square extends Shape
+    let side: decimal = 1.0
+    fun init(size: decimal)
+        self.side = size
+    end
+    fun area(): decimal
+        return self.side * self.side
+    end
+end
+fun measure(shape: Shape): decimal
+    return shape.describe()
+end
+let shape: Shape = Square(2.5)
+show shape.area()
+show measure(shape)
+show 9 / 2
+show -7.5 % 2.0

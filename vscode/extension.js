@@ -94,7 +94,7 @@ function activate(context) {
         if (opened.delete(d.uri.toString())) notify('textDocument/didClose', { textDocument: { uri: d.uri.toString() } });
         diagnostics.delete(d.uri);
     }));
-    const kinds = { 3: vscode.CompletionItemKind.Function, 6: vscode.CompletionItemKind.Variable, 14: vscode.CompletionItemKind.Keyword };
+    const kinds = { 3: vscode.CompletionItemKind.Function, 6: vscode.CompletionItemKind.Variable, 7: vscode.CompletionItemKind.Class, 9: vscode.CompletionItemKind.Module, 14: vscode.CompletionItemKind.Keyword, 21: vscode.CompletionItemKind.Constant };
     context.subscriptions.push(vscode.languages.registerCompletionItemProvider({language: 'artin'}, {
         async provideCompletionItems(document, position) {
             if (!ready) return [];
@@ -102,6 +102,36 @@ function activate(context) {
             const response = await request('textDocument/completion', { textDocument: { uri: document.uri.toString() },
                 position: { line: position.line, character: position.character } });
             return (response?.items || []).map(item => new vscode.CompletionItem(item.label, kinds[item.kind] ?? vscode.CompletionItemKind.Text));
+        }
+    }));
+    const range = r => new vscode.Range(r.start.line, r.start.character, r.end.line, r.end.character);
+    const positionParams = (document, position) => ({ textDocument: { uri: document.uri.toString() },
+        position: { line: position.line, character: position.character } });
+    context.subscriptions.push(vscode.languages.registerDefinitionProvider({language:'artin'}, {
+        async provideDefinition(document, position) {
+            if (!ready) return null;
+            open(document);
+            const result = await request('textDocument/definition', positionParams(document, position));
+            return result ? new vscode.Location(vscode.Uri.parse(result.uri), range(result.range)) : null;
+        }
+    }));
+    context.subscriptions.push(vscode.languages.registerHoverProvider({language:'artin'}, {
+        async provideHover(document, position) {
+            if (!ready) return null;
+            open(document);
+            const result = await request('textDocument/hover', positionParams(document, position));
+            return result?.contents ? new vscode.Hover(result.contents.value) : null;
+        }
+    }));
+    const symbolKinds = { 2:vscode.SymbolKind.Module, 5:vscode.SymbolKind.Class, 12:vscode.SymbolKind.Function,
+        13:vscode.SymbolKind.Variable, 14:vscode.SymbolKind.Constant };
+    context.subscriptions.push(vscode.languages.registerDocumentSymbolProvider({language:'artin'}, {
+        async provideDocumentSymbols(document) {
+            if (!ready) return [];
+            open(document);
+            const result = await request('textDocument/documentSymbol', {textDocument:{uri:document.uri.toString()}});
+            return (result || []).map(item => new vscode.DocumentSymbol(item.name,'',symbolKinds[item.kind] ?? vscode.SymbolKind.Variable,
+                range(item.range),range(item.selectionRange)));
         }
     }));
     request('initialize', { processId: process.pid, capabilities: {}, rootUri: null }).then(result => {
