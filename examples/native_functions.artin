@@ -1,0 +1,21 @@
+fun factorial(n: integer): integer
+    if n <= 1
+        return 1
+    end
+    return n * factorial(n - 1)
+end
+
+fun greeting(name: text): text
+    return "Hello, " + name
+end
+
+let scores: list = [3, 5, 7]
+scores[1] = factorial(3)
+show greeting("ARTIN")
+show scores
+show length(scores)
+let total: integer = 0
+for score in scores
+    total = total + score
+end
+show total

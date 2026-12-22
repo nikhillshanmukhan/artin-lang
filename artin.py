@@ -1,9 +1,10 @@
-"""ARTIN 0.6.0 — a dependency-free interpreter, bytecode compiler and virtual machine."""
+"""ARTIN 0.7.0 — a dependency-free interpreter, bytecode compiler and virtual machine."""
 import argparse
 import gc
 import os
 from concurrent.futures import ThreadPoolExecutor
 from artin_native import build_native
+from artin_debugger import Debugger, DebugQuit
 import random
 import statistics
 import shutil
@@ -16,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from artin_stdlib import extended_modules
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 
 
 class ArtinError(Exception):
@@ -864,6 +865,7 @@ class Runtime:
         self.modules, self.loading = {}, set()
         self.standard = standard_modules()
         self.allow_parallel = allow_parallel
+        self.debugger = None
         self.standard["task"] = {"parallel": self.parallel}
         self.standard["runtime"] = {"stats": self.runtime_stats, "collect": gc.collect}
         self.builtins = {
@@ -1123,6 +1125,8 @@ class Runtime:
             tag, line, *args = node
             try:
                 self.step()
+                if self.debugger is not None:
+                    self.debugger.stop(line, tag, scope)
                 if tag == "show":
                     self.output(display(self.eval(args[0], scope)))
                 elif tag == "expr":
@@ -1939,12 +1943,16 @@ def main(argv=None):
     compile_cmd = sub.add_parser("compile", help="compile source into portable ARTIN bytecode")
     compile_cmd.add_argument("file", type=Path)
     compile_cmd.add_argument("-o", "--output", type=Path, help="output .artc file")
-    native = sub.add_parser("native", help="compile the experimental integer subset to native C or executable")
+    native = sub.add_parser("native", help="compile the experimental typed subset to native C or executable")
     native.add_argument("file", type=Path)
     native.add_argument("-o", "--output", type=Path)
     native.add_argument("--emit-c", action="store_true")
     native.add_argument("--cc", help="GCC or Clang compiler executable")
     native.add_argument("--max-steps", type=int, default=1_000_000)
+    debug = sub.add_parser("debug", help="interactively debug source statements")
+    debug.add_argument("file", type=Path)
+    debug.add_argument("-b", "--breakpoint", type=int, action="append", default=[])
+    debug.add_argument("--max-steps", type=int, default=1_000_000)
     check = sub.add_parser("check", help="check source syntax and compilation")
     check.add_argument("file", type=Path)
     check.add_argument("--types", action="store_true", help="check statically identifiable primitive type errors")
@@ -1995,6 +2003,13 @@ def main(argv=None):
             tree = Parser(lex(args.file.read_text(encoding="utf-8-sig"))).block()
             build_native(tree, output, compiler=args.cc, emit_c=args.emit_c, max_steps=max_steps)
             print(f"Compiled {output}")
+        elif args.command == "debug":
+            source_path = args.file.resolve()
+            tree = Parser(lex(source_path.read_text(encoding="utf-8-sig"))).block()
+            runtime = Runtime(step_limit=max_steps, source=source_path)
+            runtime.loading.add(source_path)
+            runtime.debugger = Debugger(source_path, display=display, breakpoints=args.breakpoint)
+            runtime.block(tree, runtime.global_scope)
         elif args.command == "check":
             compile_source(args.file.read_text(encoding="utf-8-sig"), check_types=args.types)
             print(f"OK: {args.file}")
@@ -2009,6 +2024,9 @@ def main(argv=None):
         prefix = f"{args.file}: " if hasattr(args, "file") else ""
         print(f"ARTIN error: {prefix}{error}", file=sys.stderr)
         return 1
+    except DebugQuit:
+        print("Debug session ended.")
+        return 0
     except KeyboardInterrupt:
         return 130
     return 0

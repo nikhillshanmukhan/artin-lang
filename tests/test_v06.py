@@ -33,7 +33,7 @@ class NativeTests(unittest.TestCase):
             self.assertIn("INT64_C(42)", target.read_text())
 
     def test_reject_unsupported(self):
-        for source in ['show [1,2]', 'show 1 / 2', 'show 1.5', 'import "std:math" as m',
+        for source in ['show [1,true]', 'show 1 / 2', 'show 1.5', 'import "std:math" as m',
                        'fun f()\nreturn 1\nend', 'show missing', 'let x: integer = true',
                        'const x = 1\nx = 2', 'x = 1\nx = true', 'show 9223372036854775808',
                        'if 1\nshow 1\nend', 'let n = 1\nlet n = 2']:

@@ -1,6 +1,6 @@
 # ARTIN standard library
 
-ARTIN v0.6.0 includes 16 standard modules implemented using the Python standard library. The finished Windows executable bundles these modules. User-defined modules and local packages continue to work.
+ARTIN v0.7.0 includes 16 standard modules implemented using the Python standard library. The finished Windows executable bundles these modules. User-defined modules and local packages continue to work.
 
 Import with an alias:
 

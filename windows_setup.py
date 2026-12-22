@@ -13,16 +13,16 @@ ROOT = Path(__file__).resolve().parent
 BUILD_ENV = ROOT / ".build-env"
 DIST = ROOT / "dist"
 EXE = DIST / "artin.exe"
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 EXTENSION = f"artin-language.artin-{VERSION}"
 
 
-def run(*args, capture=False, cwd=ROOT):
+def run(*args, capture=False, cwd=ROOT, input_text=None):
     args = [str(x) for x in args]
     print(">", subprocess.list2cmdline(args), flush=True)
     return subprocess.run(args, check=True, text=True, cwd=cwd,
                           encoding="utf-8", errors="replace",
-                          capture_output=capture)
+                          capture_output=capture, input=input_text)
 
 
 def smoke(executable):
@@ -49,8 +49,15 @@ def smoke(executable):
         raise RuntimeError("Executable failed parallel task example")
     import tempfile
     with tempfile.TemporaryDirectory() as folder:
+        result = run(executable, "run", ROOT / "examples" / "native_functions.artin", capture=True)
+        if result.stdout.splitlines() != ["Hello, ARTIN", "[3, 6, 7]", "3", "16"]:
+            raise RuntimeError("Executable failed typed function example")
+        result = run(executable, "debug", ROOT / "examples" / "hello.artin",
+                     capture=True, input_text="q\n")
+        if "Paused " not in result.stdout or "Debug session ended." not in result.stdout:
+            raise RuntimeError("Executable failed debugger smoke test")
         native_c = Path(folder) / "demo.c"
-        run(executable, "native", ROOT / "examples" / "native.artin", "--emit-c", "-o", native_c, capture=True)
+        run(executable, "native", ROOT / "examples" / "native_functions.artin", "--emit-c", "-o", native_c, capture=True)
         if "int main(void)" not in native_c.read_text(encoding="utf-8"):
             raise RuntimeError("Executable failed native C generation")
         target = Path(folder) / "hello.artc"
