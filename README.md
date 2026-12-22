@@ -16,7 +16,7 @@ end
 
 ## Get started
 
-ARTIN v0.5.0 works from source on Python 3.10 or later, with no external runtime packages.
+ARTIN v0.6.0 works from source on Python 3.10 or later, with no external runtime packages.
 
 ```sh
 python artin.py --version
@@ -44,7 +44,7 @@ artin run examples\hello.artin
 artin shell
 ```
 
-The included GitHub Actions workflow tests three operating systems and builds a Windows executable artifact on successful runs. The Windows executable contains ARTIN's interpreter and bytecode VM. Native machine-code compilation remains future work.
+The included GitHub Actions workflow tests three operating systems and builds a Windows executable artifact on successful runs. The Windows executable contains ARTIN's interpreter and bytecode VM. The experimental native backend can also emit C or compile a supported subset using an installed GCC or Clang compiler.
 
 ## Current features
 
@@ -66,7 +66,26 @@ The included GitHub Actions workflow tests three operating systems and builds a 
 - UTC date/time utilities, text file operations and encoding.
 - Function and method overloading by arity and type.
 - Conservative optional static checking of known primitive types.
+- Experimental native compilation for integer/boolean programs.
+- Bounded parallel tasks and runtime/garbage-collection diagnostics.
 - Windows build scripts and VS Code syntax highlighting.
+
+## Native compilation (experimental)
+
+With GCC or Clang available on PATH:
+
+```sh
+python artin.py native examples/native.artin -o demo
+./demo
+```
+
+On Windows, use `artin native examples\native.artin -o demo.exe` and run `.\demo.exe`. To generate C without installing a compiler, use `--emit-c`. Native programs support a limited statically typed integer/boolean subset with checked 64-bit arithmetic. General ARTIN programs still use the interpreter or VM.
+
+```sh
+python artin.py run examples/parallel.artin
+```
+
+See [NATIVE.md](NATIVE.md) for the supported subset and performance considerations.
 
 ## Documentation
 
@@ -78,6 +97,6 @@ See [LANGUAGE.md](LANGUAGE.md) for syntax and [STANDARD_LIBRARY.md](STANDARD_LIB
 python -m unittest discover -s tests -v
 ```
 
-This interpreter is experimental. Only run trusted programs. File, database and network operations use the process's permissions. The execution step limit does not bound every operation or provide a comprehensive sandbox. Performance, bytecode format, collections, module semantics and the language syntax may change during the pre-1.0 releases. Native compilation, a remote package registry, an interactive debugger and a full IDE are future work.
+This interpreter is experimental. Only run trusted programs. File, database and network operations use the process's permissions. The execution step limit does not bound every operation or provide a comprehensive sandbox. Performance, bytecode format, collections, module semantics and the language syntax may change during the pre-1.0 releases. Full-language native compilation, a remote package registry, an interactive debugger and a full IDE are future work.
 
 See CONTRIBUTING.md to contribute. Public license: MIT.

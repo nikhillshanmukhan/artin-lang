@@ -1,5 +1,9 @@
-"""ARTIN 0.5.0 — a dependency-free interpreter, bytecode compiler and virtual machine."""
+"""ARTIN 0.6.0 — a dependency-free interpreter, bytecode compiler and virtual machine."""
 import argparse
+import gc
+import os
+from concurrent.futures import ThreadPoolExecutor
+from artin_native import build_native
 import random
 import statistics
 import shutil
@@ -12,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from artin_stdlib import extended_modules
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 
 
 class ArtinError(Exception):
@@ -853,12 +857,15 @@ def line_error(line, error):
 
 
 class Runtime:
-    def __init__(self, output=print, step_limit=1_000_000, input_fn=input, source=None):
+    def __init__(self, output=print, step_limit=1_000_000, input_fn=input, source=None, allow_parallel=True):
         self.output, self.remaining = output, step_limit
         self.step_limit = step_limit
         self.input_fn = input_fn
         self.modules, self.loading = {}, set()
         self.standard = standard_modules()
+        self.allow_parallel = allow_parallel
+        self.standard["task"] = {"parallel": self.parallel}
+        self.standard["runtime"] = {"stats": self.runtime_stats, "collect": gc.collect}
         self.builtins = {
             "text": display, "num": lambda x: float(x) if isinstance(x, str) else number(x),
             "abs": lambda x: abs(number(x)), "sqrt": lambda x: math.sqrt(number(x)),
@@ -882,6 +889,50 @@ class Runtime:
         }
         self.global_scope = Scope(source=source)
         self.global_scope.values.update(self.builtins)
+
+    def runtime_stats(self):
+        return {"steps_used": self.step_limit - self.remaining,
+                "steps_remaining": self.remaining,
+                "gc_counts": list(gc.get_count())}
+
+    def parallel(self, sources, workers=4, steps=10000):
+        if not self.allow_parallel:
+            raise ArtinError("nested parallel tasks are disabled")
+        if not isinstance(sources, list) or len(sources) > 32 or any(
+                type(source) is not str or len(source) > 65536 for source in sources):
+            raise ArtinError("parallel expects up to 32 source strings of at most 65536 characters")
+        if type(workers) is not int or not 1 <= workers <= 8:
+            raise ArtinError("workers must be an integer from 1 to 8")
+        if type(steps) is not int or not 1 <= steps <= 1000000:
+            raise ArtinError("task steps must be an integer from 1 to 1000000")
+        budget = len(sources) * steps
+        if budget > self.remaining:
+            raise ExecutionLimitError("parallel tasks exceed remaining execution step limit")
+        self.remaining -= budget
+        def task(source):
+            output = []
+            size = 0
+            def capture(message):
+                nonlocal size
+                size += len(message)
+                if size > 65536 or len(output) >= 4096:
+                    raise ExecutionLimitError("task output limit exceeded")
+                output.append(message)
+            def no_input(prompt):
+                raise ArtinError("interactive input is disabled in parallel tasks")
+            try:
+                worker = VirtualMachine(output=capture, input_fn=no_input, step_limit=steps,
+                                        source=self.global_scope.source, allow_parallel=False)
+                if worker.global_scope.source:
+                    worker.loading.add(worker.global_scope.source)
+                worker.block(compile_source(source), worker.global_scope)
+                return {"ok": True, "output": output, "error": None}
+            except (ArtinError, RecursionError, ValueError, OSError) as error:
+                return {"ok": False, "output": output, "error": str(error)}
+        if not sources:
+            return []
+        with ThreadPoolExecutor(max_workers=min(workers, len(sources))) as pool:
+            return list(pool.map(task, sources))
 
     @staticmethod
     def join(separator, values):
@@ -1298,14 +1349,16 @@ class VirtualMachine(Runtime):
                     vals = take(args[0] * 2)
                     stack.append(dict(zip(vals[::2], vals[1::2])))
                 elif op == "INDEX":
-                    value, key = take(2)
+                    key = stack.pop()
+                    value = stack.pop()
                     stack.append(get_index(value, key))
                 elif op == "MEMBER":
                     stack.append(member(stack.pop(), args[0], scope))
                 elif op == "UNARY":
                     stack.append(unary(args[0], stack.pop()))
                 elif op == "BINARY":
-                    a, b = take(2)
+                    b = stack.pop()
+                    a = stack.pop()
                     stack.append(binary(args[0], a, b))
                 elif op == "SHORT":
                     a = boolean(stack.pop())
@@ -1886,6 +1939,12 @@ def main(argv=None):
     compile_cmd = sub.add_parser("compile", help="compile source into portable ARTIN bytecode")
     compile_cmd.add_argument("file", type=Path)
     compile_cmd.add_argument("-o", "--output", type=Path, help="output .artc file")
+    native = sub.add_parser("native", help="compile the experimental integer subset to native C or executable")
+    native.add_argument("file", type=Path)
+    native.add_argument("-o", "--output", type=Path)
+    native.add_argument("--emit-c", action="store_true")
+    native.add_argument("--cc", help="GCC or Clang compiler executable")
+    native.add_argument("--max-steps", type=int, default=1_000_000)
     check = sub.add_parser("check", help="check source syntax and compilation")
     check.add_argument("file", type=Path)
     check.add_argument("--types", action="store_true", help="check statically identifiable primitive type errors")
@@ -1929,6 +1988,13 @@ def main(argv=None):
             code = compile_source(args.file.read_text(encoding="utf-8-sig"))
             output.write_text(json.dumps(bytecode_document(code), ensure_ascii=False, allow_nan=False), encoding="utf-8")
             print(f"Compiled {output}")
+        elif args.command == "native":
+            output = args.output or args.file.with_suffix(".c" if args.emit_c else (".exe" if os.name == "nt" else ".native"))
+            if output.resolve() == args.file.resolve():
+                raise ArtinError("native output cannot overwrite source")
+            tree = Parser(lex(args.file.read_text(encoding="utf-8-sig"))).block()
+            build_native(tree, output, compiler=args.cc, emit_c=args.emit_c, max_steps=max_steps)
+            print(f"Compiled {output}")
         elif args.command == "check":
             compile_source(args.file.read_text(encoding="utf-8-sig"), check_types=args.types)
             print(f"OK: {args.file}")
@@ -1939,7 +2005,7 @@ def main(argv=None):
             if trace and args.engine != "vm":
                 raise ArtinError("instruction tracing requires the VM engine")
             run(args.file.read_text(encoding="utf-8-sig"), step_limit=max_steps, source_path=args.file, engine=args.engine, trace=trace)
-    except (OSError, UnicodeError, ArtinError, ValueError) as error:
+    except (OSError, UnicodeError, ArtinError, ValueError, RecursionError) as error:
         prefix = f"{args.file}: " if hasattr(args, "file") else ""
         print(f"ARTIN error: {prefix}{error}", file=sys.stderr)
         return 1

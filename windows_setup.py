@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent
 BUILD_ENV = ROOT / ".build-env"
 DIST = ROOT / "dist"
 EXE = DIST / "artin.exe"
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 EXTENSION = f"artin-language.artin-{VERSION}"
 
 
@@ -44,8 +44,15 @@ def smoke(executable):
     result = run(executable, "run", ROOT / "examples" / "database.artin", capture=True)
     if result.stdout.splitlines() != ["Alex", "92"]:
         raise RuntimeError("Executable failed SQLite example")
+    result = run(executable, "run", ROOT / "examples" / "parallel.artin", capture=True)
+    if result.stdout.splitlines() != ["42", "123", "81"]:
+        raise RuntimeError("Executable failed parallel task example")
     import tempfile
     with tempfile.TemporaryDirectory() as folder:
+        native_c = Path(folder) / "demo.c"
+        run(executable, "native", ROOT / "examples" / "native.artin", "--emit-c", "-o", native_c, capture=True)
+        if "int main(void)" not in native_c.read_text(encoding="utf-8"):
+            raise RuntimeError("Executable failed native C generation")
         target = Path(folder) / "hello.artc"
         run(executable, "compile", ROOT / "examples" / "hello.artin", "-o", target, capture=True)
         result = run(executable, "exec", target, capture=True)

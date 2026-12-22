@@ -1,0 +1,10 @@
+import "std:task" as task
+jobs = ["show 6 * 7", "show 100 + 23", "show 9 * 9"]
+results = task.parallel(jobs, 3, 1000)
+for result in results
+    if result["ok"]
+        show result["output"][0]
+    else
+        show result["error"]
+    end
+end

@@ -1,4 +1,4 @@
-# ARTIN 0.5.0
+# ARTIN 0.6.0
 
 **The Art of Programming**
 
@@ -6,7 +6,7 @@ ARTIN is an experimental general-purpose programming language. Its name combines
 
 ## Getting started
 
-Install Python 3.10 or later if it is missing. Extract this archive, then open a terminal in the extracted `ARTIN-v0.5.0` directory.
+Install Python 3.10 or later if it is missing. Extract this archive, then open a terminal in the extracted `ARTIN-v0.6.0` directory.
 
 Windows PowerShell:
 
@@ -413,3 +413,10 @@ show json.stringify(rows)
 ```
 
 The full API reference, limitations and examples are in [STANDARD_LIBRARY.md](STANDARD_LIBRARY.md).
+
+
+## New in 0.6.0
+
+The experimental `artin native` command generates portable C and invokes GCC or Clang for a subset of ARTIN. See [NATIVE.md](NATIVE.md). Native arithmetic uses signed 64-bit integers, checks overflow, and supports booleans, local variables and basic control flow. Unsupported constructs are rejected at compile time.
+
+`std:task.parallel` executes independent source strings concurrently in separate VM instances with bounded worker counts and execution budgets. Results are returned in input order. `std:runtime.stats` reports execution step counts and process-wide GC counters. See [STANDARD_LIBRARY.md](STANDARD_LIBRARY.md).

@@ -1,0 +1,9 @@
+# Native arithmetic example: sum of integers 1 through 10000.
+let total: integer = 0
+let n: integer = 1
+repeat 10000 times
+    total = total + n
+    n = n + 1
+end
+show total
+show total == 50005000

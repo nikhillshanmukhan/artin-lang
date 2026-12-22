@@ -1,6 +1,6 @@
 # ARTIN standard library
 
-ARTIN v0.5.0 includes 14 standard modules implemented using the Python standard library. The finished Windows executable bundles these modules. User-defined modules and local packages continue to work.
+ARTIN v0.6.0 includes 16 standard modules implemented using the Python standard library. The finished Windows executable bundles these modules. User-defined modules and local packages continue to work.
 
 Import with an alias:
 
@@ -149,3 +149,22 @@ base64_encode(text), base64_decode(text), url_encode(text), url_decode(text). Ba
 ## Execution model and safety
 
 ARTIN executes with the user's process permissions. There is no security sandbox. Only run trusted source programs and packages. Network, database, regex and filesystem operations may block, allocate memory, access local resources or change files even if the instruction budget is small. HTTP/TCP have explicit response limits and timeouts. The test suite uses real loopback endpoints, temporary files and local SQLite databases; it requires no external server.
+
+## std:task — independent concurrent jobs
+
+```text
+import "std:task" as task
+results = task.parallel(["show 6 * 7", "show 9 * 9"], 2, 1000)
+show results[0]["output"][0]
+```
+
+- `parallel(sources, workers=4, steps=10000)` returns a list of dictionaries with `ok`, `output` (list of strings), and `error` (text or null), in source order.
+- Up to 32 source strings, each at most 65,536 characters; 1–8 worker threads; 1–1,000,000 execution steps per job. The caller must have enough remaining steps for the combined requested budgets, which are reserved even if tasks finish early.
+- Each source runs in a fresh VM with separate bindings, modules and output. An error affects only its job. Workers cannot use interactive input or launch nested parallel batches. Job output is capped at 4,096 messages and 65,536 characters.
+- Tasks can overlap blocking I/O, but Python threads are not a guarantee of CPU parallelism. Files, databases, network connections and other process-wide resources remain shared. There is no security sandbox or hard wall-clock timeout. Run trusted sources only.
+
+## std:runtime — execution and memory diagnostics
+
+- `stats()` returns `steps_used`, `steps_remaining` and three process-wide `gc_counts` values from Python's garbage collector.
+- `collect()` requests garbage collection and returns the reported number of unreachable objects. It can affect all runtimes within the process.
+- The interpreter and VM use Python-managed memory, including reference counting and cycle collection on CPython. These diagnostics do not report bytes of RAM or provide a memory quota.
