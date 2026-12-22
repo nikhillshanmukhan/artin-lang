@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent
 BUILD_ENV = ROOT / ".build-env"
 DIST = ROOT / "dist"
 EXE = DIST / "artin.exe"
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 EXTENSION = f"artin-language.artin-{VERSION}"
 
 
@@ -35,6 +35,9 @@ def smoke(executable):
     result = run(executable, "run", ROOT / "examples" / "features.artin", capture=True)
     if result.stdout.splitlines() != ["Total: 50", "120", "3", "2", "1", "Done!"]:
         raise RuntimeError("Executable failed the language features example")
+    result = run(executable, "run", ROOT / "examples" / "objects.artin", capture=True)
+    if result.stdout.splitlines() != ["USD", "150", "158", "Integer: 7", "Text: ARTIN"]:
+        raise RuntimeError("Executable failed object-oriented example")
     import tempfile
     with tempfile.TemporaryDirectory() as folder:
         target = Path(folder) / "hello.artc"

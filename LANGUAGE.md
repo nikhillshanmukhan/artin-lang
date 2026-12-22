@@ -1,4 +1,4 @@
-# ARTIN 0.3.0
+# ARTIN 0.4.0
 
 **The Art of Programming**
 
@@ -6,7 +6,7 @@ ARTIN is an experimental general-purpose programming language. Its name combines
 
 ## Getting started
 
-Install Python 3.10 or later if it is missing. Extract this archive, then open a terminal in the extracted `ARTIN-v0.3.0` directory.
+Install Python 3.10 or later if it is missing. Extract this archive, then open a terminal in the extracted `ARTIN-v0.4.0` directory.
 
 Windows PowerShell:
 
@@ -162,7 +162,8 @@ python artin.py run examples/features.artin --max-steps 2000000
 
 1. v0.2: collections, interactive shell, local modules and basic file I/O.
 2. v0.3: standard library, exception handling, bytecode VM, tracing and local package management.
-3. Later: performance improvements, dependency resolution and native compilation research.
+3. v0.4: object-oriented programming, constant bindings, optional annotations, overloading and primitive-type diagnostics.
+4. Later: performance improvements, dependency resolution and native compilation research.
 
 The roadmap and version labels are proposals, and the syntax is experimental. The MIT license applies to this release. Formal name clearance has not been performed.
 
@@ -308,3 +309,86 @@ import "pkg:toolbox" as toolbox
 ```
 
 A manifest is a file named `artin.json` with a lowercase package name, a three-part version string, and a relative .artin entry path. Local source packages are copied into the project's `artin_packages` directory. Package installation copies only ARTIN source and the validated manifest, does not execute the package or overwrite an existing installation. A remote package registry and dependency resolution are not implemented in this release. Only install and import packages you trust.
+
+
+## New in 0.4.0
+
+### Classes and objects
+
+```text
+class Person
+    let name: text = "Unknown"
+
+    fun init(name: text)
+        self.name = name
+    end
+
+    fun greet(): text
+        return "Hello, " + self.name
+    end
+end
+
+person = Person("Ada")
+show person.greet()
+```
+
+A class body contains `let` or `const` fields and `fun` methods. Calling the class creates an object, evaluates field initialization expressions individually for that object, and calls its `init` constructor. Constructors return null. Methods have an implicit constant `self` binding and may create new fields with `self.field = value`. Public existing fields may be changed from outside the class if they are not constant and their types permit the assignment. External callers cannot create undeclared fields. Objects compare by identity. A class binding is constant. Method names and declared fields must not conflict, including inherited fields.
+
+### Inheritance
+
+```text
+class Student extends Person
+    let grade: integer = 10
+
+    fun init(name: text)
+        super.init(name)
+    end
+
+    fun greet(): text
+        return super.greet() + " from school"
+    end
+end
+
+student = Student("Ada")
+show student.greet()
+show is_instance(student, Person)
+```
+
+Single inheritance uses `extends`. Base fields initialize before derived fields. Base methods and constructor overloads are inherited. Derived methods override matching signatures, and `super.method(...)` calls the base implementation. When overriding a constructor, call `super.init(...)` explicitly if its initialization is needed. Private members (names starting with an underscore) are accessible within their defining class only, not from callers or subclasses. This is language encapsulation, not a sandbox. An explicitly returned object or bound method can still be used by its recipient.
+
+### Constants and optional types
+
+```text
+const tax_rate: number = 0.15
+let name: text = "Ada"
+let count: integer = 2
+
+fun add(a: number, b: number): number
+    return a + b
+end
+```
+
+Annotations are optional. The supported built-in types are any, null, boolean, integer, decimal, number, text, list, dictionary, function, module, class, and object. A named ARTIN class (or an alias binding to a class) may also be used as an annotation; subclass instances satisfy the ancestor type. An integer is not a decimal, while number accepts either. A constant binding cannot be reassigned, but it does not deep-freeze a mutable list, dictionary or object. Existing typed bindings, function parameters, method parameters, fields and return types are checked at runtime.
+
+Run `artin check file.artin --types` for optional conservative static checking of obvious primitive-type mismatches, known conditions and constant assignments. Calls and dynamic object members are not generally inferred by this checker. Runtime checks remain authoritative.
+
+### Function and method overloading
+
+```text
+fun describe(value: integer): text
+    return "Integer: " + text(value)
+end
+
+fun describe(value: text): text
+    return "Text: " + value
+end
+
+show describe(42)
+show describe("ARTIN")
+```
+
+Functions and methods can have multiple signatures with different arities or parameter types. The most specific compatible signature wins; a typed parameter is more specific than an untyped parameter, and a subclass type is more specific than its ancestor. If no signature matches, or more than one candidate is equally specific or incomparable, ARTIN raises an error. Return type alone does not distinguish signatures. Duplicate signatures are rejected.
+
+### Bytecode compatibility and memory
+
+The bytecode format version is now 2 and supports typed declarations and classes. Version 1 files from v0.3.0 remain readable in the new runtime for the older instruction set; v0.4 bytecode is not intended for older runtimes. Objects and cycles are managed through Python's garbage collector in both engines. A regression test checks that unreachable self-referential objects can be reclaimed. There is no ARTIN-owned garbage collector or complete resource sandbox yet.

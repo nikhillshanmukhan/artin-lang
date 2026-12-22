@@ -11,6 +11,7 @@ permissions:
 jobs:
   test:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         python: ["3.10", "3.13"]
@@ -25,10 +26,11 @@ jobs:
       - run: python artin.py run examples/collections.artin
       - run: python artin.py run examples/modules/main.artin
       - run: python artin.py run examples/advanced.artin
+      - run: python artin.py check examples/objects.artin --types
+      - run: python artin.py run examples/objects.artin
       - run: python artin.py compile examples/hello.artin -o hello.artc
       - run: python artin.py exec hello.artc
   windows:
-    needs: test
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

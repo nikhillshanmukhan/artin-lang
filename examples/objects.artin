@@ -1,0 +1,48 @@
+# ARTIN v0.4: classes, inheritance, privacy, constants and optional types.
+class Account
+    let _balance: number = 0
+    const currency: text = "USD"
+
+    fun init(balance: number)
+        assert balance >= 0, "Negative opening balance"
+        self._balance = balance
+    end
+
+    fun deposit(amount: number): null
+        assert amount > 0, "Deposit must be positive"
+        self._balance = self._balance + amount
+    end
+
+    fun balance(): number
+        return self._balance
+    end
+end
+
+class Savings extends Account
+    let interest: number = 0.05
+
+    fun init(balance: number)
+        super.init(balance)
+    end
+
+    fun projected(): number
+        return self.balance() * (1 + self.interest)
+    end
+end
+
+const account: Savings = Savings(100)
+account.deposit(50)
+show account.currency
+show account.balance()
+show round(account.projected())
+
+fun describe(value: integer): text
+    return "Integer: " + text(value)
+end
+
+fun describe(value: text): text
+    return "Text: " + value
+end
+
+show describe(7)
+show describe("ARTIN")

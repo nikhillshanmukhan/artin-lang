@@ -16,7 +16,7 @@ end
 
 ## Get started
 
-ARTIN v0.3.0 works from source on Python 3.10 or later, with no external runtime packages.
+ARTIN v0.4.0 works from source on Python 3.10 or later, with no external runtime packages.
 
 ```sh
 python artin.py --version
@@ -24,6 +24,8 @@ python artin.py run examples/hello.artin
 python artin.py run examples/collections.artin
 python artin.py shell
 python artin.py check examples/hello.artin
+python artin.py check examples/objects.artin --types
+python artin.py run examples/objects.artin
 python artin.py compile examples/hello.artin -o hello.artc
 python artin.py exec hello.artc
 ```
@@ -57,6 +59,10 @@ The included GitHub Actions workflow tests three operating systems and builds a 
 - Loop control, elif, assertions and catchable runtime errors.
 - Standard math, statistics, JSON, random, time and path modules.
 - Project initialization and local source package management.
+- Classes, objects, constructors, inheritance and private members.
+- Constant bindings, typed variables, fields, parameters and return values.
+- Function and method overloading by arity and type.
+- Conservative optional static checking of known primitive types.
 - Windows build scripts and VS Code syntax highlighting.
 
 ## Documentation

@@ -1,4 +1,4 @@
-"""ARTIN 0.3.0 — a standalone, dependency-free tree-walking interpreter."""
+"""ARTIN 0.4.0 — a dependency-free interpreter, bytecode compiler and virtual machine."""
 import argparse
 import datetime
 import random
@@ -9,10 +9,10 @@ import json
 import math
 import re
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 
 
 class ArtinError(Exception):
@@ -43,7 +43,7 @@ class Token:
     col: int
 
 
-KEYWORDS = set("let show if else end repeat times while fun return true false null and or not for in import as elif break continue try catch raise assert".split())
+KEYWORDS = set("let show if else end repeat times while fun return true false null and or not for in import as elif break continue try catch raise assert class extends const".split())
 PATTERN = re.compile(
     r'(?P<comment>\#[^\n]*)|(?P<space>[ \t\r]+)|(?P<newline>\n)|'
     r'(?P<number>[0-9]+(?:\.[0-9]+)?)|(?P<string>"(?:[^"\\\n]|\\.)*")|'
@@ -142,13 +142,81 @@ class Parser:
             self.expect("end")
         return ("if", line, cond, yes, no)
 
+    def annotation(self):
+        if not self.accept(":"):
+            return None
+        token = self.peek()
+        if token.kind not in ("name", "null", "class"):
+            raise ArtinError(f"line {token.line}, column {token.col}: expected type name")
+        self.pos += 1
+        return token.value
+
+    def declaration(self, line, constant=False):
+        name = self.expect("name").value
+        annotation = self.annotation()
+        self.expect("=")
+        return ("declare", line, name, annotation, constant, self.expr())
+
+    def function(self, line, method=False):
+        name = self.expect("name").value
+        self.expect("(")
+        params, types = [], []
+        if self.peek().kind != ")":
+            while True:
+                param = self.expect("name").value
+                if method and param in ("self", "super"):
+                    raise ArtinError(f"line {line}: method parameter cannot be {param}")
+                params.append(param)
+                types.append(self.annotation())
+                if not self.accept(","):
+                    break
+        if len(params) != len(set(params)):
+            raise ArtinError(f"line {line}: duplicate function parameter")
+        self.expect(")")
+        result_type = self.annotation()
+        self.function_depth += 1
+        previous_loop_depth, self.loop_depth = self.loop_depth, 0
+        try:
+            body = self.nested(("end",))
+        finally:
+            self.function_depth -= 1
+            self.loop_depth = previous_loop_depth
+        self.expect("end")
+        return ("fun", line, name, params, types, result_type, body)
+
+    def class_definition(self, line):
+        name = self.expect("name").value
+        base = self.expr() if self.accept("extends") else ("literal", line, None)
+        self.expect("newline")
+        fields, methods = [], []
+        while True:
+            while self.accept("newline"):
+                pass
+            if self.accept("end"):
+                break
+            token = self.peek()
+            if token.kind == "eof":
+                raise IncompleteBlock(f"line {token.line}: expected end, found eof")
+            if self.accept("let"):
+                fields.append(self.declaration(token.line)[2:])
+            elif self.accept("const"):
+                fields.append(self.declaration(token.line, True)[2:])
+            elif self.accept("fun"):
+                methods.append(self.function(token.line, True)[2:])
+            else:
+                raise ArtinError(f"line {token.line}: class body expects let, const or fun")
+            self.expect("newline")
+        return ("class", line, name, base, fields, methods)
+
     def statement(self):
         t = self.peek()
         line = t.line
         if self.accept("let"):
-            name = self.expect("name").value
-            self.expect("=")
-            return ("let", line, name, self.expr())
+            return self.declaration(line)
+        if self.accept("const"):
+            return self.declaration(line, True)
+        if self.accept("class"):
+            return self.class_definition(line)
         if self.accept("show"):
             return ("show", line, self.expr())
         if self.accept("if"):
@@ -198,25 +266,7 @@ class Parser:
             self.expect("end")
             return ("while", line, cond, body)
         if self.accept("fun"):
-            name = self.expect("name").value
-            self.expect("(")
-            params = []
-            if self.peek().kind != ")":
-                params.append(self.expect("name").value)
-                while self.accept(","):
-                    params.append(self.expect("name").value)
-            if len(params) != len(set(params)):
-                raise ArtinError(f"line {line}: duplicate function parameter")
-            self.expect(")")
-            self.function_depth += 1
-            previous_loop_depth, self.loop_depth = self.loop_depth, 0
-            try:
-                body = self.nested(("end",))
-            finally:
-                self.function_depth -= 1
-                self.loop_depth = previous_loop_depth
-            self.expect("end")
-            return ("fun", line, name, params, body)
+            return self.function(line)
         if self.accept("return"):
             if self.function_depth == 0:
                 raise ArtinError(f"line {line}: return outside a function")
@@ -226,8 +276,9 @@ class Parser:
             self.pos += 2
             return ("assign", line, t.value, self.expr())
         value = self.expr()
-        if value[0] == "index" and self.accept("="):
-            return ("setindex", line, value[2], value[3], self.expr())
+        if value[0] in ("index", "member") and self.accept("="):
+            return ("setindex" if value[0] == "index" else "setmember",
+                    line, value[2], value[3], self.expr())
         if value[0] != "call":
             raise ArtinError(f"line {line}: expected a statement")
         return ("expr", line, value)
@@ -301,6 +352,8 @@ class Parser:
 class Scope:
     def __init__(self, parent=None, source=None):
         self.parent, self.values = parent, {}
+        self.types, self.constants = {}, set()
+        self.access_class = parent.access_class if parent else None
         self.source = source if source is not None else (parent.source if parent else None)
 
     def find(self, name):
@@ -314,22 +367,173 @@ class Scope:
             raise ArtinError(f"undefined name '{name}'")
         return scope.values[name]
 
-    def declare(self, name, value):
+    def declare(self, name, value, annotation=None, constant=False):
         if name in self.values:
             raise ArtinError(f"'{name}' is already declared in this scope")
+        constraint = resolve_type(annotation, self)
+        require_type(constraint, value, name)
         self.values[name] = value
+        self.types[name] = constraint
+        if constant:
+            self.constants.add(name)
 
     def assign(self, name, value):
         scope = self.find(name)
-        (scope or self).values[name] = value
+        if scope is None:
+            self.values[name] = value
+            return
+        if name in scope.constants:
+            raise ArtinError(f"cannot assign to constant '{name}'")
+        require_type(scope.types.get(name), value, name)
+        scope.values[name] = value
 
 
-@dataclass
+@dataclass(eq=False)
 class Function:
     name: str
     params: list
     body: list
     closure: Scope
+    param_types: list = field(default_factory=list)
+    return_type: str | None = None
+    owner: object = None
+
+    def signature(self):
+        return tuple(t if t not in (None, "any") else None
+                     for t in (self.param_types or [None] * len(self.params)))
+
+
+@dataclass(eq=False)
+class Overloads:
+    name: str
+    functions: list
+
+
+@dataclass(eq=False)
+class ArtinClass:
+    name: str
+    base: object
+    closure: Scope
+    fields: list = field(default_factory=list)
+    methods: dict = field(default_factory=dict)
+
+    def ancestry(self):
+        current = self
+        while current is not None:
+            yield current
+            current = current.base
+
+    def candidates(self, name):
+        functions, seen = [], set()
+        for cls in self.ancestry():
+            for fn in cls.methods.get(name, []):
+                signature = fn.signature()
+                if signature not in seen:
+                    seen.add(signature)
+                    functions.append(fn)
+        return functions
+
+
+@dataclass(eq=False)
+class ArtinObject:
+    cls: ArtinClass
+    fields: dict = field(default_factory=dict)
+    owners: dict = field(default_factory=dict)
+    types: dict = field(default_factory=dict)
+    constants: set = field(default_factory=set)
+
+
+@dataclass(eq=False)
+class BoundMethod:
+    receiver: ArtinObject
+    overloads: Overloads
+
+
+@dataclass(eq=False)
+class Super:
+    receiver: ArtinObject
+    base: ArtinClass | None
+
+
+BUILTIN_TYPES = {"any", "null", "boolean", "integer", "decimal", "number", "text",
+                 "list", "dictionary", "function", "module", "class", "object"}
+
+
+def resolve_type(annotation, scope):
+    if annotation is None or annotation == "any":
+        return None
+    if annotation in BUILTIN_TYPES:
+        return annotation
+    try:
+        target = scope.get(annotation)
+    except ArtinError:
+        raise ArtinError(f"unknown type '{annotation}'") from None
+    if not isinstance(target, ArtinClass):
+        raise ArtinError(f"unknown type '{annotation}'")
+    return target
+
+
+def match_type(constraint, value):
+    """Return specificity rank, or None when a value fails a type."""
+    if constraint is None:
+        return 0
+    if isinstance(constraint, ArtinClass):
+        if isinstance(value, ArtinObject):
+            for distance, ancestor in enumerate(value.cls.ancestry()):
+                if ancestor is constraint:
+                    return max(3, 1000 - distance)
+        return None
+    if constraint == "number":
+        return 1 if type(value) in (int, float) else None
+    if constraint == "object":
+        return 1 if isinstance(value, ArtinObject) else None
+    if isinstance(value, ArtinObject):
+        return None
+    return 2 if type_name(value) == constraint else None
+
+
+def require_type(constraint, value, name):
+    if match_type(constraint, value) is None:
+        expected = constraint.name if isinstance(constraint, ArtinClass) else constraint
+        raise ArtinError(f"'{name}' expects {expected}, got {type_name(value)}")
+
+
+def define_function(scope, fn):
+    name = fn.name
+    if name not in scope.values:
+        scope.declare(name, fn)
+        return
+    previous = scope.values[name]
+    if name in scope.constants or not isinstance(previous, (Function, Overloads)):
+        raise ArtinError(f"'{name}' is already declared in this scope")
+    candidates = [previous] if isinstance(previous, Function) else previous.functions
+    if any(old.signature() == fn.signature() for old in candidates):
+        raise ArtinError(f"duplicate overload for '{name}'")
+    scope.values[name] = Overloads(name, candidates + [fn])
+
+
+def select_function(candidates, values, name):
+    arity = [fn for fn in candidates if len(fn.params) == len(values)]
+    if not arity:
+        expected = ", ".join(str(n) for n in sorted({len(fn.params) for fn in candidates}))
+        raise ArtinError(f"{name} expects {expected} arguments")
+    matches = []
+    for fn in arity:
+        constraints = [resolve_type(t, fn.closure) for t in fn.signature()]
+        ranks = [match_type(t, v) for t, v in zip(constraints, values)]
+        if all(rank is not None for rank in ranks):
+            matches.append((ranks, fn, constraints))
+    if not matches:
+        raise ArtinError(f"no matching overload for '{name}' with supplied argument types")
+    # A candidate must be no less specific in every parameter than its competitors.
+    best = [candidate for candidate in matches if not any(
+        other is not candidate and
+        all(b >= a for a, b in zip(candidate[0], other[0])) and
+        any(b > a for a, b in zip(candidate[0], other[0]))
+        for other in matches)]
+    if len(best) != 1:
+        raise ArtinError(f"ambiguous overload for '{name}'")
+    return best[0][1], best[0][2]
 
 
 @dataclass(eq=False)
@@ -356,8 +560,16 @@ def display(value, seen=None, nested=False):
         return "null"
     if type(value) is bool:
         return "true" if value else "false"
-    if isinstance(value, Function):
+    if isinstance(value, (Function, Overloads)):
         return f"<function {value.name}>"
+    if isinstance(value, BoundMethod):
+        return f"<method {value.overloads.name}>"
+    if isinstance(value, ArtinClass):
+        return f"<class {value.name}>"
+    if isinstance(value, ArtinObject):
+        return f"<{value.cls.name} object>"
+    if isinstance(value, Super):
+        return "<super>"
     if isinstance(value, Module):
         return f"<module {value.path.name}>"
     if callable(value):
@@ -453,7 +665,7 @@ def equal(a, b, visited=None):
         return a == b
     if type(a) is not type(b):
         return False
-    if isinstance(a, (Function, Module)) or callable(a):
+    if isinstance(a, (Function, Module, Overloads, BoundMethod, ArtinClass, ArtinObject, Super)) or callable(a):
         return a is b
     if isinstance(a, (list, dict)):
         visited = set() if visited is None else visited
@@ -504,8 +716,11 @@ def type_name(value):
     if isinstance(value, str): return "text"
     if isinstance(value, list): return "list"
     if isinstance(value, dict): return "dictionary"
-    if isinstance(value, Function) or callable(value): return "function"
+    if isinstance(value, (Function, Overloads, BoundMethod)) or callable(value): return "function"
     if isinstance(value, Module): return "module"
+    if isinstance(value, ArtinClass): return "class"
+    if isinstance(value, ArtinObject): return value.cls.name
+    if isinstance(value, Super): return "super"
     raise ArtinError("unknown ARTIN value type")
 
 
@@ -569,10 +784,54 @@ def reject_json_constant(value):
     raise ArtinError(f"invalid JSON number {value}")
 
 
-def member(value, key):
+def member(value, key, scope):
     if isinstance(value, Module):
         return value.member(key)
-    raise ArtinError("member access expects a module")
+    base = value.base if isinstance(value, Super) else None
+    instance = value.receiver if isinstance(value, Super) else value
+    if not isinstance(instance, ArtinObject):
+        raise ArtinError("member access expects a module or object")
+    if key in instance.fields and not isinstance(value, Super):
+        if key.startswith("_") and instance.owners[key] is not scope.access_class:
+            raise ArtinError(f"private member '{key}' is not accessible")
+        return instance.fields[key]
+    cls = base if isinstance(value, Super) else instance.cls
+    if cls is None:
+        raise ArtinError("class has no base class")
+    if key.startswith("_"):
+        owner = scope.access_class
+        candidates = owner.methods.get(key, []) if owner and owner in cls.ancestry() else []
+        if not candidates:
+            raise ArtinError(f"private member '{key}' is not accessible")
+    else:
+        candidates = cls.candidates(key)
+    if not candidates:
+        raise ArtinError(f"object has no member '{key}'")
+    return BoundMethod(instance, Overloads(key, candidates))
+
+
+def set_member(value, key, new, scope):
+    if not isinstance(value, ArtinObject):
+        raise ArtinError("member assignment expects an object")
+    if key in value.fields:
+        if key.startswith("_") and value.owners[key] is not scope.access_class:
+            raise ArtinError(f"private member '{key}' is not accessible")
+        if key in value.constants:
+            raise ArtinError(f"cannot assign to constant field '{key}'")
+        require_type(value.types.get(key), new, key)
+    else:
+        if not scope.access_class or scope.access_class not in value.cls.ancestry():
+            raise ArtinError(f"cannot create field '{key}' outside a method")
+        if value.cls.candidates(key):
+            raise ArtinError(f"field '{key}' conflicts with a method")
+        value.owners[key] = scope.access_class
+    value.fields[key] = new
+
+
+def is_instance(value, cls):
+    if not isinstance(cls, ArtinClass):
+        raise ArtinError("is_instance expects a class")
+    return isinstance(value, ArtinObject) and cls in value.cls.ancestry()
 
 
 def iterable_snapshot(value):
@@ -605,7 +864,7 @@ class Runtime:
             "text": display, "num": lambda x: float(x) if isinstance(x, str) else number(x),
             "abs": lambda x: abs(number(x)), "sqrt": lambda x: math.sqrt(number(x)),
             "length": collection_length, "round": lambda x: round(number(x)),
-            "type": type_name, "pop": lambda xs: checked_list(xs).pop(),
+            "type": type_name, "is_instance": is_instance, "pop": lambda xs: checked_list(xs).pop(),
             "contains": lambda values, item: contains(values, item),
             "sort": lambda xs: sorted(numbers(xs)),
             "input": lambda prompt="": self.input_fn(string(prompt)),
@@ -688,17 +947,86 @@ class Runtime:
         if self.remaining < 0:
             raise ExecutionLimitError("execution step limit exceeded")
 
+    def class_definition(self, name, base, fields, methods, scope):
+        if base is not None and not isinstance(base, ArtinClass):
+            raise ArtinError("extends expects a class")
+        cls = ArtinClass(name, base, scope)
+        inherited_fields = {field[0] for ancestor in base.ancestry() for field in ancestor.fields} if base else set()
+        field_names = set(inherited_fields)
+        for name_, annotation, constant, initializer in fields:
+            if name_ in field_names or (base and base.candidates(name_)):
+                raise ArtinError(f"duplicate or conflicting field '{name_}'")
+            field_names.add(name_)
+            cls.fields.append((name_, annotation, constant, initializer))
+        for name_, params, types, ret, body in methods:
+            if name_ in field_names:
+                raise ArtinError(f"method '{name_}' conflicts with a field")
+            if any(p in ("self", "super") for p in params):
+                raise ArtinError("self and super cannot be method parameters")
+            fn = Function(name_, params, body, scope, types, ret, cls)
+            overloads = cls.methods.setdefault(name_, [])
+            if any(old.signature() == fn.signature() for old in overloads):
+                raise ArtinError(f"duplicate overload for method '{name_}'")
+            overloads.append(fn)
+        scope.declare(name, cls, constant=True)
+
+    def method_scope(self, owner, instance):
+        local = Scope(owner.closure)
+        local.access_class = owner
+        local.declare("self", instance, constant=True)
+        local.declare("super", Super(instance, owner.base), constant=True)
+        return local
+
+    def evaluate_initializer(self, initializer, scope):
+        return self.eval(initializer, scope)
+
+    def instantiate(self, cls, values):
+        constructors = cls.candidates("init")
+        if constructors:
+            chosen, _ = select_function(constructors, values, "init")
+        elif values:
+            raise ArtinError(f"{cls.name} expects 0 arguments")
+        instance = ArtinObject(cls)
+        for ancestor in reversed(list(cls.ancestry())):
+            local = self.method_scope(ancestor, instance)
+            for name, annotation, constant, initializer in ancestor.fields:
+                if name in instance.fields:
+                    raise ArtinError(f"field '{name}' was initialized more than once")
+                value = self.evaluate_initializer(initializer, local)
+                constraint = resolve_type(annotation, local)
+                require_type(constraint, value, name)
+                instance.fields[name] = value
+                instance.owners[name] = ancestor
+                instance.types[name] = constraint
+                if constant:
+                    instance.constants.add(name)
+        if constructors:
+            self.invoke(BoundMethod(instance, Overloads("init", [chosen])), values)
+        return instance
+
     def invoke(self, callee, values):
-        if isinstance(callee, Function):
-            if len(values) != len(callee.params):
-                raise ArtinError(f"{callee.name} expects {len(callee.params)} arguments")
-            local = Scope(callee.closure)
-            local.values.update(zip(callee.params, values))
+        if isinstance(callee, ArtinClass):
+            return self.instantiate(callee, values)
+        bound = callee if isinstance(callee, BoundMethod) else None
+        target = bound.overloads if bound else callee
+        if isinstance(target, (Function, Overloads)):
+            candidates = [target] if isinstance(target, Function) else target.functions
+            fn, constraints = select_function(candidates, values, target.name)
+            local = self.method_scope(fn.owner, bound.receiver) if bound else Scope(fn.closure)
+            for name, value, constraint in zip(fn.params, values, constraints):
+                local.declare(name, value)
+                local.types[name] = constraint
+            result_constraint = resolve_type(fn.return_type, fn.closure)
             try:
-                self.block(callee.body, local)
+                self.block(fn.body, local)
             except Returned as returned:
-                return returned.value
-            return None
+                result = returned.value
+            else:
+                result = None
+            require_type(result_constraint, result, f"{fn.name} return")
+            if bound and fn.name == "init" and result is not None:
+                raise ArtinError("constructor must return null")
+            return result
         if callable(callee):
             return callee(*values)
         raise ArtinError("value is not callable")
@@ -718,7 +1046,7 @@ class Runtime:
             if tag == "index":
                 return get_index(self.eval(args[0], scope), self.eval(args[1], scope))
             if tag == "member":
-                return member(self.eval(args[0], scope), args[1])
+                return member(self.eval(args[0], scope), args[1], scope)
             if tag == "unary":
                 op, child = args
                 val = self.eval(child, scope)
@@ -752,6 +1080,15 @@ class Runtime:
                 elif tag in ("let", "assign"):
                     value = self.eval(args[1], scope)
                     (scope.declare if tag == "let" else scope.assign)(args[0], value)
+                elif tag == "declare":
+                    name, annotation, constant, expression = args
+                    scope.declare(name, self.eval(expression, scope), annotation, constant)
+                elif tag == "class":
+                    self.class_definition(args[0], self.eval(args[1], scope), args[2], args[3], scope)
+                elif tag == "setmember":
+                    target = self.eval(args[0], scope)
+                    value = self.eval(args[2], scope)
+                    set_member(target, args[1], value, scope)
                 elif tag == "if":
                     cond, yes, no = args
                     self.block(yes if boolean(self.eval(cond, scope)) else no, Scope(scope))
@@ -813,8 +1150,8 @@ class Runtime:
                         local.declare(name, str(error))
                         self.block(handler, local)
                 elif tag == "fun":
-                    name, params, body = args
-                    scope.declare(name, Function(name, params, body, scope))
+                    name, params, types, ret, body = args
+                    define_function(scope, Function(name, params, body, scope, types, ret))
                 elif tag == "return":
                     raise Returned(self.eval(args[0], scope))
             except (ArtinError, OSError, UnicodeError) as error:
@@ -870,6 +1207,22 @@ def compile_block(statements):
         if tag in ("let", "assign"):
             expr(args[1])
             emit(tag.upper(), args[0])
+        elif tag == "declare":
+            name, annotation, constant, value = args
+            expr(value)
+            emit("DECLARE", name, annotation, constant)
+        elif tag == "class":
+            name, base, fields, methods = args
+            expr(base)
+            emit("CLASS", name,
+                 [[n, typ, constant, compile_expression(value)]
+                  for n, typ, constant, value in fields],
+                 [[n, params, types, ret, compile_block(body)]
+                  for n, params, types, ret, body in methods])
+        elif tag == "setmember":
+            expr(args[0])
+            expr(args[2])
+            emit("SET_MEMBER", args[1])
         elif tag in ("show", "expr", "return", "raise"):
             expr(args[0])
             emit({"show":"SHOW","expr":"DROP","return":"RETURN","raise":"RAISE"}[tag])
@@ -891,7 +1244,7 @@ def compile_block(statements):
         elif tag == "import":
             emit("IMPORT", args[0], args[1])
         elif tag == "fun":
-            emit("FUNCTION", args[0], args[1], compile_block(args[2]))
+            emit("FUNCTION_TYPED", args[0], args[1], args[2], args[3], compile_block(args[4]))
         elif tag in ("break", "continue"):
             emit(tag.upper())
         elif tag == "try":
@@ -914,6 +1267,9 @@ class VirtualMachine(Runtime):
     def block(self, statements, scope):
         code = statements if isinstance(statements, Bytecode) else compile_block(statements)
         self.execute(code, scope)
+
+    def evaluate_initializer(self, initializer, scope):
+        return self.execute(initializer, scope, expression=True)
 
     def execute(self, code, scope, expression=False):
         stack = []
@@ -946,7 +1302,7 @@ class VirtualMachine(Runtime):
                     value, key = take(2)
                     stack.append(get_index(value, key))
                 elif op == "MEMBER":
-                    stack.append(member(stack.pop(), args[0]))
+                    stack.append(member(stack.pop(), args[0], scope))
                 elif op == "UNARY":
                     stack.append(unary(args[0], stack.pop()))
                 elif op == "BINARY":
@@ -967,6 +1323,15 @@ class VirtualMachine(Runtime):
                     stack.pop()
                 elif op in ("LET", "ASSIGN"):
                     (scope.declare if op == "LET" else scope.assign)(args[0], stack.pop())
+                elif op == "DECLARE":
+                    scope.declare(args[0], stack.pop(), args[1], args[2])
+                elif op == "SET_MEMBER":
+                    target, value = take(2)
+                    set_member(target, args[0], value, scope)
+                elif op == "CLASS":
+                    name, fields, methods = args
+                    prepared = [[n, p, t, r, Bytecode(b)] for n, p, t, r, b in methods]
+                    self.class_definition(name, stack.pop(), fields, prepared, scope)
                 elif op == "SET_INDEX":
                     target, key, value = take(3)
                     set_index(target, key, value)
@@ -1003,7 +1368,10 @@ class VirtualMachine(Runtime):
                             break
                 elif op == "FUNCTION":
                     name, params, body = args
-                    scope.declare(name, Function(name, params, Bytecode(body), scope))
+                    define_function(scope, Function(name, params, Bytecode(body), scope))
+                elif op == "FUNCTION_TYPED":
+                    name, params, types, ret, body = args
+                    define_function(scope, Function(name, params, Bytecode(body), scope, types, ret))
                 elif op == "IMPORT":
                     scope.declare(args[1], self.load_module(args[0], scope))
                 elif op == "RETURN":
@@ -1039,7 +1407,7 @@ class VirtualMachine(Runtime):
 
 
 # Portable bytecode is JSON data. Validate its instruction schema before execution.
-BYTECODE_VERSION = 1
+BYTECODE_VERSION = 2
 BYTECODE_SCHEMA = {
     "CONST":("scalar",),"LOAD":("name",),"LIST":("count",),"TEXT_KEY":(),
     "DICT":("count",),"INDEX":(),"MEMBER":("name",),"UNARY":("unary",),
@@ -1048,9 +1416,57 @@ BYTECODE_SCHEMA = {
     "IF":("block","block"),"REPEAT":("loop",),"FOR":("name","loop"),
     "WHILE":("expression","loop"),"FUNCTION":("name","params","function"),
     "IMPORT":("text","name"),"RETURN":(),"BREAK":(),"CONTINUE":(),
-    "RAISE":(),"ASSERT":("expression",),"TRY":("block","name","block")
+    "RAISE":(),"ASSERT":("expression",),"TRY":("block","name","block"),
+    "DECLARE":("name","annotation","bool"),"SET_MEMBER":("name",),
+    "FUNCTION_TYPED":("name","params","annotations","annotation","function"),
+    "CLASS":("name","fields","methods"),
 }
 EXPRESSION_OPS = {"CONST","LOAD","LIST","TEXT_KEY","DICT","INDEX","MEMBER","UNARY","BINARY","SHORT","CALL"}
+
+
+def valid_bytecode_name(value):
+    return isinstance(value,str) and re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*",value) is not None and value not in KEYWORDS
+
+
+def validate_annotation(value):
+    if value is not None and value not in ("null", "class") and not valid_bytecode_name(value):
+        raise ArtinError("invalid bytecode type annotation")
+
+
+def validate_params(params, types=None):
+    if not isinstance(params,list) or any(not valid_bytecode_name(v) for v in params) or len(set(params)) != len(params):
+        raise ArtinError("invalid bytecode parameters")
+    if types is not None:
+        if not isinstance(types,list) or len(types) != len(params):
+            raise ArtinError("invalid bytecode parameter annotations")
+        for value in types:
+            validate_annotation(value)
+
+
+def validate_class_members(fields, methods, depth):
+    if not isinstance(fields,list) or not isinstance(methods,list):
+        raise ArtinError("invalid bytecode class members")
+    for entry in fields:
+        if not isinstance(entry,list) or len(entry)!=4:
+            raise ArtinError("invalid bytecode field")
+        name, annotation, constant, initializer = entry
+        if not valid_bytecode_name(name) or type(constant) is not bool:
+            raise ArtinError("invalid bytecode field")
+        validate_annotation(annotation)
+        validate_bytecode(initializer, expression=True, depth=depth+1)
+    for entry in methods:
+        if not isinstance(entry,list) or len(entry)!=5:
+            raise ArtinError("invalid bytecode method")
+        name, params, types, ret, body = entry
+        if not valid_bytecode_name(name):
+            raise ArtinError("invalid bytecode method")
+        validate_params(params, types)
+        if types is None:
+            raise ArtinError("invalid bytecode method parameter annotations")
+        if any(name in ("self","super") for name in params):
+            raise ArtinError("invalid bytecode method parameter")
+        validate_annotation(ret)
+        validate_bytecode(body, function=True, depth=depth+1)
 
 
 def validate_bytecode(code, expression=False, loops=0, function=False, depth=0):
@@ -1088,14 +1504,25 @@ def validate_bytecode(code, expression=False, loops=0, function=False, depth=0):
             elif kind == "count":
                 if type(value) is not int or value < 0: raise ArtinError("invalid bytecode count")
             elif kind == "params":
-                if not isinstance(value,list) or any(not isinstance(v,str) or not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*",v) or v in KEYWORDS for v in value) or len(set(value))!=len(value):
-                    raise ArtinError("invalid bytecode parameters")
+                validate_params(value)
+            elif kind == "annotation":
+                validate_annotation(value)
+            elif kind == "annotations":
+                validate_params(args[1], value)
+                if value is None:
+                    raise ArtinError("invalid bytecode parameter annotations")
+            elif kind == "bool":
+                if type(value) is not bool: raise ArtinError("invalid bytecode boolean operand")
+            elif kind in ("fields","methods"):
+                pass
             elif kind == "unary" and value not in ("not","-","+"):
                 raise ArtinError("invalid bytecode unary operator")
             elif kind == "binary" and value not in ("+","-","*","/","%","<",">","<=",">=","==","!="):
                 raise ArtinError("invalid bytecode binary operator")
             elif kind == "logical" and value not in ("and","or"):
                 raise ArtinError("invalid bytecode logical operator")
+        if op == "CLASS":
+            validate_class_members(args[1], args[2], depth)
         if op in ("CONST","LOAD"):
             consumed, produced = 0, 1
         elif op in ("LIST","DICT","CALL"):
@@ -1105,10 +1532,12 @@ def validate_bytecode(code, expression=False, loops=0, function=False, depth=0):
             consumed, produced = 2, 1
         elif op in ("TEXT_KEY","MEMBER","UNARY","SHORT"):
             consumed, produced = 1, 1
-        elif op in ("SHOW","DROP","LET","ASSIGN","IF","FOR","REPEAT","RETURN","RAISE","ASSERT"):
+        elif op in ("SHOW","DROP","LET","ASSIGN","IF","FOR","REPEAT","RETURN","RAISE","ASSERT","DECLARE","CLASS"):
             consumed, produced = 1, 0
         elif op == "SET_INDEX":
             consumed, produced = 3, 0
+        elif op == "SET_MEMBER":
+            consumed, produced = 2, 0
         else:
             consumed, produced = 0, 0
         if height < consumed:
@@ -1118,9 +1547,106 @@ def validate_bytecode(code, expression=False, loops=0, function=False, depth=0):
         raise ArtinError("invalid bytecode stack balance")
 
 
-def compile_source(source):
+def obvious_type(node, environment):
+    tag, _, *args = node
+    if tag == "literal":
+        return type_name(args[0])
+    if tag == "list":
+        return "list"
+    if tag == "dict":
+        return "dictionary"
+    if tag == "name":
+        return environment.get(args[0], (None,False))[0]
+    if tag == "unary":
+        return "boolean" if args[0] == "not" else obvious_type(args[1], environment)
+    if tag == "binary":
+        op, left, right = args
+        if op in ("and","or","==","!=","<",">","<=",">="):
+            return "boolean"
+        a,b = obvious_type(left,environment), obvious_type(right,environment)
+        if a == b and a in ("text","list") and op == "+":
+            return a
+        if a in ("integer","decimal","number") and b in ("integer","decimal","number"):
+            if op == "/": return "decimal"
+            if "decimal" in (a,b): return "decimal"
+            if "number" in (a,b): return "number"
+            return "integer"
+    return None
+
+
+def check_static_types(statements, inherited=None, expected_return=None):
+    """Conservative primitive-type diagnostics. Runtime checks remain authoritative."""
+    env = dict(inherited or {})
+    def check(expected, value, line, name):
+        actual = obvious_type(value, env)
+        if expected not in BUILTIN_TYPES or expected in ("any","object") or actual in (None,"any","number"):
+            return
+        if expected == actual or (expected == "number" and actual in ("integer","decimal")):
+            return
+        raise ArtinError(f"line {line}: static type check: '{name}' expects {expected}, got {actual}")
+    for tag,line,*a in statements:
+        if tag == "declare":
+            name,annotation,constant,value = a
+            check(annotation,value,line,name)
+            env[name] = (annotation if annotation in BUILTIN_TYPES else None,constant)
+        elif tag == "assign":
+            if a[0] in env:
+                annotation,constant = env[a[0]]
+                if constant:
+                    raise ArtinError(f"line {line}: static type check: cannot assign to constant '{a[0]}'")
+                check(annotation,a[1],line,a[0])
+            else:
+                env[a[0]] = (None,False)
+        elif tag == "return":
+            check(expected_return,a[0],line,"return")
+        elif tag == "fun":
+            name,params,types,ret,body = a
+            nested = dict(env)
+            for param, annotation in zip(params,types):
+                nested[param] = (annotation if annotation in BUILTIN_TYPES else None,False)
+            check_static_types(body,nested,ret)
+            env[name] = (None,False)
+        elif tag == "class":
+            name,base,fields,methods = a
+            for fname,annotation,constant,initializer in fields:
+                check(annotation,initializer,line,fname)
+            for method,params,types,ret,body in methods:
+                nested = dict(env)
+                for param,annotation in zip(params,types):
+                    nested[param] = (annotation if annotation in BUILTIN_TYPES else None,False)
+                nested.pop("self",None)
+                nested.pop("super",None)
+                check_static_types(body,nested,ret)
+            env[name] = ("class",True)
+        elif tag == "if":
+            check("boolean",a[0],line,"condition")
+            check_static_types(a[1],env,expected_return)
+            check_static_types(a[2],env,expected_return)
+        elif tag == "while":
+            check("boolean",a[0],line,"condition")
+            check_static_types(a[1],env,expected_return)
+        elif tag == "repeat":
+            check("integer",a[0],line,"repeat count")
+            check_static_types(a[1],env,expected_return)
+        elif tag == "for":
+            nested = dict(env)
+            nested.pop(a[0],None)
+            check_static_types(a[2],nested,expected_return)
+        elif tag == "try":
+            check_static_types(a[0],env,expected_return)
+            nested = dict(env)
+            nested[a[1]] = (None,False)
+            check_static_types(a[2],nested,expected_return)
+        elif tag == "import":
+            env[a[1]] = (None,False)
+
+
+def compile_source(source, check_types=False):
     try:
-        code = compile_block(Parser(lex(source)).block())
+        tree = Parser(lex(source)).block()
+        if check_types:
+            check_static_types(tree)
+        code = compile_block(tree)
         validate_bytecode(code)
         return code
     except RecursionError:
@@ -1135,7 +1661,7 @@ def load_bytecode(source):
     try:
         document = json.loads(source, parse_constant=reject_json_constant, parse_float=finite_float)
         if (not isinstance(document,dict) or document.get("format")!="ARTIN bytecode"
-            or type(document.get("version")) is not int or document["version"]!=BYTECODE_VERSION):
+            or type(document.get("version")) is not int or document["version"] not in (1,BYTECODE_VERSION)):
             raise ArtinError("unsupported ARTIN bytecode format or version")
         code = document.get("instructions")
         validate_bytecode(code)
@@ -1363,6 +1889,7 @@ def main(argv=None):
     compile_cmd.add_argument("-o", "--output", type=Path, help="output .artc file")
     check = sub.add_parser("check", help="check source syntax and compilation")
     check.add_argument("file", type=Path)
+    check.add_argument("--types", action="store_true", help="check statically identifiable primitive type errors")
     bytecode_cmd = sub.add_parser("exec", help="execute compiled ARTIN bytecode")
     bytecode_cmd.add_argument("file", type=Path)
     bytecode_cmd.add_argument("--max-steps", type=int, default=1_000_000)
@@ -1404,7 +1931,7 @@ def main(argv=None):
             output.write_text(json.dumps(bytecode_document(code), ensure_ascii=False, allow_nan=False), encoding="utf-8")
             print(f"Compiled {output}")
         elif args.command == "check":
-            compile_source(args.file.read_text(encoding="utf-8-sig"))
+            compile_source(args.file.read_text(encoding="utf-8-sig"), check_types=args.types)
             print(f"OK: {args.file}")
         elif args.command == "exec":
             code = load_bytecode(args.file.read_text(encoding="utf-8-sig"))

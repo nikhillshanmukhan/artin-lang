@@ -19,15 +19,19 @@
     },
     {
       "name": "keyword.control.artin",
-      "match": "\\b(if|elif|else|end|repeat|times|while|return|show|for|in|import|as|break|continue|try|catch|raise|assert)\\b"
+      "match": "\\b(if|elif|else|end|repeat|times|while|return|show|for|in|import|as|break|continue|try|catch|raise|assert|extends)\\b"
     },
     {
       "name": "storage.type.artin",
-      "match": "\\b(let|fun)\\b"
+      "match": "\\b(let|const|fun|class)\\b"
     },
     {
       "name": "constant.language.artin",
       "match": "\\b(true|false|null)\\b"
+    },
+    {
+      "name": "variable.language.artin",
+      "match": "\\b(self|super)\\b"
     },
     {
       "name": "keyword.operator.word.artin",
@@ -35,7 +39,7 @@
     },
     {
       "name": "support.function.artin",
-      "match": "\\b(text|num|abs|sqrt|length|round|int|input|append|keys|range|upper|lower|trim|split|join|replace|read_file|write_file|type|pop|contains|sort)(?=\\s*\\()"
+      "match": "\\b(text|num|abs|sqrt|length|round|int|input|append|keys|range|upper|lower|trim|split|join|replace|read_file|write_file|type|is_instance|pop|contains|sort)(?=\\s*\\()"
     },
     {
       "name": "constant.numeric.artin",
