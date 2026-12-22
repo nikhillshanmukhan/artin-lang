@@ -1,0 +1,7 @@
+# SQLite transaction using a temporary in-memory database.
+import "std:db" as db
+
+result = db.transaction(":memory:", [{"sql": "CREATE TABLE people (name TEXT, score INTEGER)"}, {"sql": "INSERT INTO people VALUES (?, ?)", "params": ["Ada", 85]}, {"sql": "INSERT INTO people VALUES (?, ?)", "params": ["Alex", 92]}, {"sql": "SELECT name, score FROM people ORDER BY score DESC"}])
+
+show result[3]["rows"][0]["name"]
+show result[3]["rows"][0]["score"]

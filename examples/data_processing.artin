@@ -1,0 +1,20 @@
+# Process a CSV table, calculate an average, validate text, and generate JSON.
+import "std:csv" as csv
+import "std:stats" as stats
+import "std:regex" as regex
+import "std:json" as json
+import "std:date" as date
+
+records = csv.records("name,score\nAda,78\nAlex,92\nSam,85")
+scores = []
+
+for record in records
+    if regex.match("[A-Za-z]+", record["name"]) != null
+        append(scores, int(record["score"]))
+    end
+end
+
+show length(scores)
+show stats.mean(scores)
+show date.add_days("2024-02-28", 1)
+show json.stringify({"names": length(records), "scores": scores})

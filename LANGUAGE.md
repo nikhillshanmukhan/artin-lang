@@ -1,4 +1,4 @@
-# ARTIN 0.4.0
+# ARTIN 0.5.0
 
 **The Art of Programming**
 
@@ -6,7 +6,7 @@ ARTIN is an experimental general-purpose programming language. Its name combines
 
 ## Getting started
 
-Install Python 3.10 or later if it is missing. Extract this archive, then open a terminal in the extracted `ARTIN-v0.4.0` directory.
+Install Python 3.10 or later if it is missing. Extract this archive, then open a terminal in the extracted `ARTIN-v0.5.0` directory.
 
 Windows PowerShell:
 
@@ -150,7 +150,7 @@ The automated tests cover language features, scoping, recursion, errors and the 
 
 ## Current limitations
 
-This release includes a source interpreter and a bytecode compiler/VM. Native-code compilation is future work. The source version runs with Python installed, and the packaged Windows executable bundles the runtime. Network access, an interactive debugger, AI integration and a remote package registry are future work; a local package manager is available. The language has no direct Python imports or shell execution. File I/O is available and uses the current process permissions. The step limit helps stop accidental infinite loops, but ARTIN is not a security sandbox and does not impose a comprehensive memory or output limit. Only run trusted programs.
+This release includes a source interpreter and a bytecode compiler/VM. Native-code compilation is future work. The source version runs with Python installed, and the packaged Windows executable bundles the runtime. An interactive debugger, AI integration and a remote package registry are future work; a local package manager and HTTP/TCP networking are available. The language has no direct Python imports or shell execution. File I/O is available and uses the current process permissions. The step limit helps stop accidental infinite loops, but ARTIN is not a security sandbox and does not impose a comprehensive memory or output limit. Only run trusted programs.
 
 The default execution limit is 1,000,000 interpreter steps. To adjust it, use:
 
@@ -163,7 +163,8 @@ python artin.py run examples/features.artin --max-steps 2000000
 1. v0.2: collections, interactive shell, local modules and basic file I/O.
 2. v0.3: standard library, exception handling, bytecode VM, tracing and local package management.
 3. v0.4: object-oriented programming, constant bindings, optional annotations, overloading and primitive-type diagnostics.
-4. Later: performance improvements, dependency resolution and native compilation research.
+4. v0.5: networking, database access, CSV, JSON, regex, date/time and encoding modules.
+5. Later: performance improvements, dependency resolution and native compilation research.
 
 The roadmap and version labels are proposals, and the syntax is experimental. The MIT license applies to this release. Formal name clearance has not been performed.
 
@@ -392,3 +393,23 @@ Functions and methods can have multiple signatures with different arities or par
 ### Bytecode compatibility and memory
 
 The bytecode format version is now 2 and supports typed declarations and classes. Version 1 files from v0.3.0 remain readable in the new runtime for the older instruction set; v0.4 bytecode is not intended for older runtimes. Objects and cycles are managed through Python's garbage collector in both engines. A regression test checks that unreachable self-referential objects can be reclaimed. There is no ARTIN-owned garbage collector or complete resource sandbox yet.
+
+
+## New in 0.5.0
+
+ARTIN includes additional standard modules for application development. Import the desired module with `import "std:module" as alias`. The new functionality works with both the tree interpreter and the bytecode VM without syntax or bytecode format changes.
+
+```text
+import "std:csv" as csv
+import "std:json" as json
+import "std:regex" as regex
+import "std:date" as date
+
+rows = csv.records("name,score\nAda,85")
+show rows[0]["name"]
+show regex.match("[A-Za-z]+", rows[0]["name"]) != null
+show date.add_days("2024-02-28", 1)
+show json.stringify(rows)
+```
+
+The full API reference, limitations and examples are in [STANDARD_LIBRARY.md](STANDARD_LIBRARY.md).

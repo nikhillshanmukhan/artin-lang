@@ -16,7 +16,7 @@ end
 
 ## Get started
 
-ARTIN v0.4.0 works from source on Python 3.10 or later, with no external runtime packages.
+ARTIN v0.5.0 works from source on Python 3.10 or later, with no external runtime packages.
 
 ```sh
 python artin.py --version
@@ -61,13 +61,16 @@ The included GitHub Actions workflow tests three operating systems and builds a 
 - Project initialization and local source package management.
 - Classes, objects, constructors, inheritance and private members.
 - Constant bindings, typed variables, fields, parameters and return values.
+- HTTP requests, TCP exchange and DNS resolution.
+- SQLite queries and atomic transactions, CSV, JSON and regular expressions.
+- UTC date/time utilities, text file operations and encoding.
 - Function and method overloading by arity and type.
 - Conservative optional static checking of known primitive types.
 - Windows build scripts and VS Code syntax highlighting.
 
 ## Documentation
 
-See LANGUAGE.md for syntax and standard library details. Examples are in the examples directory.
+See [LANGUAGE.md](LANGUAGE.md) for syntax and [STANDARD_LIBRARY.md](STANDARD_LIBRARY.md) for module APIs. Examples are in the examples directory.
 
 ## Development
 
@@ -75,6 +78,6 @@ See LANGUAGE.md for syntax and standard library details. Examples are in the exa
 python -m unittest discover -s tests -v
 ```
 
-This interpreter is experimental. Only run trusted programs: file operations use the process's permissions, and the execution step limit is not a comprehensive sandbox. Performance, bytecode format, collections, module semantics and the language syntax may change during the pre-1.0 releases. Native compilation, a remote package registry, an interactive debugger and a full IDE are future work.
+This interpreter is experimental. Only run trusted programs. File, database and network operations use the process's permissions. The execution step limit does not bound every operation or provide a comprehensive sandbox. Performance, bytecode format, collections, module semantics and the language syntax may change during the pre-1.0 releases. Native compilation, a remote package registry, an interactive debugger and a full IDE are future work.
 
 See CONTRIBUTING.md to contribute. Public license: MIT.

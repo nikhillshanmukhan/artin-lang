@@ -1,6 +1,5 @@
-"""ARTIN 0.4.0 — a dependency-free interpreter, bytecode compiler and virtual machine."""
+"""ARTIN 0.5.0 — a dependency-free interpreter, bytecode compiler and virtual machine."""
 import argparse
-import datetime
 import random
 import statistics
 import shutil
@@ -11,8 +10,9 @@ import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from artin_stdlib import extended_modules
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 
 
 class ArtinError(Exception):
@@ -736,7 +736,7 @@ def numbers(value):
 
 def standard_modules():
     """A fixed, explicit collection of runtime-supported modules."""
-    return {
+    modules = {
         "math": {"pi": math.pi, "e": math.e,
                  "sqrt": lambda x: math.sqrt(number(x)),
                  "pow": lambda a, b: math.pow(number(a), number(b)),
@@ -749,18 +749,17 @@ def standard_modules():
                   "mean": lambda xs: statistics.mean(numbers(xs)),
                   "median": lambda xs: statistics.median(numbers(xs)),
                   "min": lambda xs: min(numbers(xs)), "max": lambda xs: max(numbers(xs))},
-        "json": {"parse": lambda x: json.loads(string(x), parse_constant=reject_json_constant, parse_float=finite_float),
-                 "stringify": lambda x: json.dumps(x, ensure_ascii=False, allow_nan=False)},
         "random": {"integer": lambda a, b: random.randint(integer(a), integer(b)),
                    "choice": lambda xs: random.choice(checked_list(xs)),
                    "decimal": random.random},
-        "time": {"utc": lambda: datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                 "unix": lambda: datetime.datetime.now(datetime.timezone.utc).timestamp()},
         "path": {"join": lambda a, b: str(Path(string(a)) / string(b)),
                  "name": lambda p: Path(string(p)).name,
                  "exists": lambda p: Path(string(p)).exists(),
                  "is_file": lambda p: Path(string(p)).is_file()},
     }
+    for name, exports in extended_modules().items():
+        modules.setdefault(name, {}).update(exports)
+    return modules
 
 
 def contains(values, item):

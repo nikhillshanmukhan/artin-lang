@@ -1,0 +1,10 @@
+# Run manually when internet access to the example site is permitted.
+import "std:http" as http
+
+try
+    response = http.get("https://example.com", {"timeout": 10})
+    show response["status"]
+    show response["ok"]
+catch error
+    show error
+end

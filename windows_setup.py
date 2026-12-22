@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent
 BUILD_ENV = ROOT / ".build-env"
 DIST = ROOT / "dist"
 EXE = DIST / "artin.exe"
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 EXTENSION = f"artin-language.artin-{VERSION}"
 
 
@@ -38,6 +38,12 @@ def smoke(executable):
     result = run(executable, "run", ROOT / "examples" / "objects.artin", capture=True)
     if result.stdout.splitlines() != ["USD", "150", "158", "Integer: 7", "Text: ARTIN"]:
         raise RuntimeError("Executable failed object-oriented example")
+    result = run(executable, "run", ROOT / "examples" / "data_processing.artin", capture=True)
+    if result.stdout.splitlines() != ["3", "85", "2024-02-29", '{"names": 3, "scores": [78, 92, 85]}']:
+        raise RuntimeError("Executable failed data processing example")
+    result = run(executable, "run", ROOT / "examples" / "database.artin", capture=True)
+    if result.stdout.splitlines() != ["Alex", "92"]:
+        raise RuntimeError("Executable failed SQLite example")
     import tempfile
     with tempfile.TemporaryDirectory() as folder:
         target = Path(folder) / "hello.artc"

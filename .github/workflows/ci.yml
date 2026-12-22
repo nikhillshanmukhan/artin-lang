@@ -28,6 +28,8 @@ jobs:
       - run: python artin.py run examples/advanced.artin
       - run: python artin.py check examples/objects.artin --types
       - run: python artin.py run examples/objects.artin
+      - run: python artin.py run examples/data_processing.artin
+      - run: python artin.py run examples/database.artin
       - run: python artin.py compile examples/hello.artin -o hello.artc
       - run: python artin.py exec hello.artc
   windows:
