@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from artin_stdlib import extended_modules
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 MAX_SOURCE_BYTES = 8 * 1024 * 1024
 MAX_BYTECODE_BYTES = 32 * 1024 * 1024
 MAX_TOKENS = 250_000
@@ -387,16 +387,22 @@ class Parser:
 
 
 class Scope:
+    # Most loop scopes have no typed or constant bindings. Allocate metadata only on demand.
+    __slots__ = ("parent", "values", "types", "constants", "access_class", "source", "__weakref__")
+
     def __init__(self, parent=None, source=None):
         self.parent, self.values = parent, {}
-        self.types, self.constants = {}, set()
+        self.types, self.constants = None, None
         self.access_class = parent.access_class if parent else None
         self.source = source if source is not None else (parent.source if parent else None)
 
     def find(self, name):
-        if name in self.values:
-            return self
-        return self.parent.find(name) if self.parent else None
+        scope = self
+        while scope is not None:
+            if name in scope.values:
+                return scope
+            scope = scope.parent
+        return None
 
     def get(self, name):
         scope = self.find(name)
@@ -410,8 +416,13 @@ class Scope:
         constraint = resolve_type(annotation, self)
         require_type(constraint, value, name)
         self.values[name] = value
-        self.types[name] = constraint
+        if constraint is not None:
+            if self.types is None:
+                self.types = {}
+            self.types[name] = constraint
         if constant:
+            if self.constants is None:
+                self.constants = set()
             self.constants.add(name)
 
     def assign(self, name, value):
@@ -419,9 +430,10 @@ class Scope:
         if scope is None:
             self.values[name] = value
             return
-        if name in scope.constants:
+        if scope.constants is not None and name in scope.constants:
             raise ArtinError(f"cannot assign to constant '{name}'")
-        require_type(scope.types.get(name), value, name)
+        if scope.types is not None:
+            require_type(scope.types.get(name), value, name)
         scope.values[name] = value
 
 
@@ -541,7 +553,7 @@ def define_function(scope, fn):
         scope.declare(name, fn)
         return
     previous = scope.values[name]
-    if name in scope.constants or not isinstance(previous, (Function, Overloads)):
+    if (scope.constants is not None and name in scope.constants) or not isinstance(previous, (Function, Overloads)):
         raise ArtinError(f"'{name}' is already declared in this scope")
     candidates = [previous] if isinstance(previous, Function) else previous.functions
     if any(old.signature() == fn.signature() for old in candidates):
@@ -550,6 +562,15 @@ def define_function(scope, fn):
 
 
 def select_function(candidates, values, name):
+    # The common non-overloaded call does not need ranking lists or dominance checks.
+    if len(candidates) == 1:
+        fn = candidates[0]
+        if len(fn.params) != len(values):
+            raise ArtinError(f"{name} expects {len(fn.params)} arguments")
+        constraints = [resolve_type(t, fn.closure) for t in fn.signature()]
+        if any(match_type(t, v) is None for t, v in zip(constraints, values)):
+            raise ArtinError(f"no matching overload for '{name}' with supplied argument types")
+        return fn, constraints
     arity = [fn for fn in candidates if len(fn.params) == len(values)]
     if not arity:
         expected = ", ".join(str(n) for n in sorted({len(fn.params) for fn in candidates}))
@@ -1105,7 +1126,10 @@ class Runtime:
             local = self.method_scope(fn.owner, bound.receiver) if bound else Scope(fn.closure)
             for name, value, constraint in zip(fn.params, values, constraints):
                 local.declare(name, value)
-                local.types[name] = constraint
+                if constraint is not None:
+                    if local.types is None:
+                        local.types = {}
+                    local.types[name] = constraint
             result_constraint = resolve_type(fn.return_type, fn.closure)
             try:
                 self.block(fn.body, local)
@@ -1373,101 +1397,103 @@ class VirtualMachine(Runtime):
             values = stack[-count:]
             del stack[-count:]
             return values
+        step = self.step
+        trace = self.trace
         for instruction in code:
-            op, line, *args = instruction
+            op, line = instruction[0], instruction[1]
             try:
-                self.step()
-                if self.trace is not None:
-                    self.trace(f"{scope.source or '<shell>'}:{line} {op} stack={len(stack)}")
+                step()
+                if trace is not None:
+                    trace(f"{scope.source or '<shell>'}:{line} {op} stack={len(stack)}")
                 if op == "CONST":
-                    stack.append(args[0])
+                    stack.append(instruction[2])
                 elif op == "LOAD":
-                    stack.append(scope.get(args[0]))
+                    stack.append(scope.get(instruction[2]))
                 elif op == "LIST":
-                    stack.append(take(args[0]))
+                    stack.append(take(instruction[2]))
                 elif op == "TEXT_KEY":
                     stack.append(string(stack.pop()))
                 elif op == "DICT":
-                    vals = take(args[0] * 2)
+                    vals = take(instruction[2] * 2)
                     stack.append(dict(zip(vals[::2], vals[1::2])))
                 elif op == "INDEX":
                     key = stack.pop()
                     value = stack.pop()
                     stack.append(get_index(value, key))
                 elif op == "MEMBER":
-                    stack.append(member(stack.pop(), args[0], scope))
+                    stack.append(member(stack.pop(), instruction[2], scope))
                 elif op == "UNARY":
-                    stack.append(unary(args[0], stack.pop()))
+                    stack.append(unary(instruction[2], stack.pop()))
                 elif op == "BINARY":
                     b = stack.pop()
                     a = stack.pop()
-                    stack.append(binary(args[0], a, b))
+                    stack.append(binary(instruction[2], a, b))
                 elif op == "SHORT":
                     a = boolean(stack.pop())
-                    if args[0] == "and":
-                        stack.append(a and boolean(self.execute(args[1], scope, True)))
+                    if instruction[2] == "and":
+                        stack.append(a and boolean(self.execute(instruction[3], scope, True)))
                     else:
-                        stack.append(a or boolean(self.execute(args[1], scope, True)))
+                        stack.append(a or boolean(self.execute(instruction[3], scope, True)))
                 elif op == "CALL":
-                    values = take(args[0])
+                    values = take(instruction[2])
                     stack.append(self.invoke(stack.pop(), values))
                 elif op == "SHOW":
                     self.output(display(stack.pop()))
                 elif op == "DROP":
                     stack.pop()
                 elif op in ("LET", "ASSIGN"):
-                    (scope.declare if op == "LET" else scope.assign)(args[0], stack.pop())
+                    (scope.declare if op == "LET" else scope.assign)(instruction[2], stack.pop())
                 elif op == "DECLARE":
-                    scope.declare(args[0], stack.pop(), args[1], args[2])
+                    scope.declare(instruction[2], stack.pop(), instruction[3], instruction[4])
                 elif op == "SET_MEMBER":
                     target, value = take(2)
-                    set_member(target, args[0], value, scope)
+                    set_member(target, instruction[2], value, scope)
                 elif op == "CLASS":
-                    name, fields, methods = args
+                    name, fields, methods = instruction[2:]
                     prepared = [[n, p, t, r, Bytecode(b)] for n, p, t, r, b in methods]
                     self.class_definition(name, stack.pop(), fields, prepared, scope)
                 elif op == "SET_INDEX":
                     target, key, value = take(3)
                     set_index(target, key, value)
                 elif op == "IF":
-                    self.execute(args[0] if boolean(stack.pop()) else args[1], Scope(scope))
+                    self.execute(instruction[2] if boolean(stack.pop()) else instruction[3], Scope(scope))
                 elif op == "REPEAT":
                     for _ in range(repeat_count(stack.pop())):
-                        self.step()
+                        step()
                         try:
-                            self.execute(args[0], Scope(scope))
+                            self.execute(instruction[2], Scope(scope))
                         except LoopContinue:
                             continue
                         except LoopBreak:
                             break
                 elif op == "FOR":
                     for item in iterable_snapshot(stack.pop()):
-                        self.step()
+                        step()
                         local = Scope(scope)
-                        local.declare(args[0], item)
+                        local.declare(instruction[2], item)
                         try:
-                            self.execute(args[1], local)
+                            self.execute(instruction[3], local)
                         except LoopContinue:
                             continue
                         except LoopBreak:
                             break
                 elif op == "WHILE":
-                    while boolean(self.execute(args[0], scope, True)):
-                        self.step()
+                    while boolean(self.execute(instruction[2], scope, True)):
+                        step()
                         try:
-                            self.execute(args[1], Scope(scope))
+                            self.execute(instruction[3], Scope(scope))
                         except LoopContinue:
                             continue
                         except LoopBreak:
                             break
                 elif op == "FUNCTION":
-                    name, params, body = args
+                    name, params, body = instruction[2:]
                     define_function(scope, Function(name, params, Bytecode(body), scope))
                 elif op == "FUNCTION_TYPED":
-                    name, params, types, ret, body = args
+                    name, params, types, ret, body = instruction[2:]
                     define_function(scope, Function(name, params, Bytecode(body), scope, types, ret))
                 elif op == "IMPORT":
-                    scope.declare(args[1], self.load_module(args[0], scope))
+                    scope.declare(instruction[3], self.load_module(instruction[2], scope))
                 elif op == "RETURN":
                     raise Returned(stack.pop())
                 elif op == "BREAK":
@@ -1478,16 +1504,16 @@ class VirtualMachine(Runtime):
                     raise ArtinError(string(stack.pop()))
                 elif op == "ASSERT":
                     if not boolean(stack.pop()):
-                        raise ArtinError(string(self.execute(args[0], scope, True)))
+                        raise ArtinError(string(self.execute(instruction[2], scope, True)))
                 elif op == "TRY":
                     try:
-                        self.execute(args[0], Scope(scope))
+                        self.execute(instruction[2], Scope(scope))
                     except ExecutionLimitError:
                         raise
                     except ArtinError as error:
                         local = Scope(scope)
-                        local.declare(args[1], str(error))
-                        self.execute(args[2], local)
+                        local.declare(instruction[3], str(error))
+                        self.execute(instruction[4], local)
                 else:
                     raise ArtinError(f"unknown bytecode instruction {op}")
             except (ArtinError, ArithmeticError, ValueError, TypeError, OSError, EOFError, IndexError) as error:

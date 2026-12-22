@@ -1,0 +1,11 @@
+numbers = range(1, 6)
+show numbers
+show contains(numbers, 3)
+show contains("ARTIN", "TIN")
+lookup = {"one": 1, "two": 2}
+show contains(lookup, "two")
+show abs(-42)
+show sqrt(81)
+for ch in "Aé🙂"
+    show ch
+end

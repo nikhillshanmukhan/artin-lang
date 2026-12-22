@@ -1,4 +1,4 @@
-# Experimental native backend (v1.0.0)
+# Experimental native backend (v1.1.0)
 
 ARTIN translates a statically checked subset of its syntax into C99, then uses an installed GCC or Clang compiler to generate a standalone native executable for the host platform. Native executables do not embed the Python interpreter.
 
@@ -46,8 +46,18 @@ Output: `[3, 6, 7]`.
 
 ## Memory and limits
 
-Scalar local values use C automatic storage. Text literals reference static storage; concatenated text, lists, dictionaries and objects use a bounded process-owned heap with a default 64 MiB allocation ceiling, configurable with `--heap-mib 1..1024`. Replaced list buffers and completed for-loop snapshots are reclaimed during execution; other allocations remain until process exit. There is no general tracing garbage collector yet. Allocation-heavy programs can still hit the ceiling. Recursion is limited to 256 active native function calls. The compiler rejects unsupported types or syntax; native runtime errors terminate with an explanatory message.
+Scalar local values use C automatic storage. Text literals reference static storage; concatenated text, lists, dictionaries and objects use a bounded process-owned heap with a default 64 MiB allocation ceiling, configurable with `--heap-mib 1..1024`. Replaced list buffers and completed or early-returned for-loop snapshots are reclaimed during execution; other allocations remain until process exit. There is no general tracing garbage collector yet. Allocation-heavy programs can still hit the ceiling. Recursion is limited to 256 active native function calls. The compiler rejects unsupported types or syntax; native runtime errors terminate with an explanatory message.
 
 Nested/heterogeneous collections, initially empty collection literals, class-typed fields, imports, exception handlers and other dynamic features are not yet supported. Use `artin run` or `artin compile` and `artin exec` for general ARTIN programs. VM integers can grow beyond 64 bits; native arithmetic is bounded.
 
 The C compiler optimizes at `-O2`. Speed depends on the program, compiler and machine. Native executables are platform-specific and differ from portable .artc bytecode. The step and allocation budgets are not a security sandbox; compile and execute trusted source only.
+
+### Added in 1.1.0
+
+- `range(stop)`, `range(start, stop)` and `range(start, stop, stride)` build homogeneous integer lists; zero stride and excessive ranges are rejected. Range construction charges its length to the native execution budget.
+- `contains` supports text substrings, dictionary text keys, and list values matching the list element type.
+- `abs` accepts integer/decimal values (64-bit integer overflow is checked); `sqrt` returns a decimal and rejects negative input.
+- Text for loops iterate UTF-8 code points without allocating a list.
+- Private snapshots of list and dictionary iteration are reclaimed even when a function returns from nested loops. General heap garbage collection remains future work.
+
+Example: `artin native examples/native_performance.artin -o demo`.

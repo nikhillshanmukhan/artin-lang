@@ -1,0 +1,18 @@
+{
+  "iterations": 60000,
+  "repeats": 3,
+  "expected": 2879664,
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "python": "3.12.16",
+  "seconds": {
+    "ARTIN VM": 0.551815,
+    "ARTIN tree": 0.563747,
+    "Python": 0.018976,
+    "ARTIN baseline VM": 0.830892,
+    "JavaScript (Node.js)": 0.074579,
+    "ARTIN native": 0.001154
+  },
+  "native_build_seconds": 0.254521,
+  "node": "v24.24.0",
+  "compiler": "cc (Debian 14.2.0-19) 14.2.0"
+}

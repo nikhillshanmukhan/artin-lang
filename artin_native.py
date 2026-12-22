@@ -180,6 +180,38 @@ static List *list_new(size_t n, int l) {
     List *p=allocate(sizeof *p,l);
     p->len=n; p->cap=n; p->items=allocate(n*sizeof(Cell),l); return p;
 }
+static List *integer_range(int64_t start,int64_t stop,int64_t stride,int l) {
+    if(!stride) fail(l,"range step cannot be zero");
+    uint64_t n=0;
+    if((stride>0 && start<stop) || (stride<0 && start>stop)) {
+        uint64_t distance=stride>0 ? (uint64_t)stop-(uint64_t)start : (uint64_t)start-(uint64_t)stop;
+        uint64_t width=stride>0 ? (uint64_t)stride : UINT64_C(0)-(uint64_t)stride;
+        n=1+(distance-1)/width;
+    }
+    if(n>remaining || n>SIZE_MAX/sizeof(Cell)) fail(l,"range exceeds execution or allocation limit");
+    remaining-=n;
+    List *p=list_new((size_t)n,l);
+    int64_t value=start;
+    for(size_t i=0;i<p->len;i++) {
+        p->items[i].i=value;
+        if(i+1<p->len) value=add(value,stride,l);
+    }
+    return p;
+}
+static int text_contains(Text haystack,Text needle) {
+    if(!needle.len) return 1;
+    if(needle.len>haystack.len) return 0;
+    for(size_t i=0;i<=haystack.len-needle.len;i++)
+        if(memcmp(haystack.data+i,needle.data,needle.len)==0) return 1;
+    return 0;
+}
+static int list_contains(List *p,Cell needle,int kind) {
+    for(size_t i=0;i<p->len;i++) {
+        Cell value=p->items[i];
+        if(kind==2 ? text_equal(value.s,needle.s) : kind==3 ? value.d==needle.d : value.i==needle.i) return 1;
+    }
+    return 0;
+}
 static List *list_copy(List *p,int l) {
     List *q=list_new(p->len,l); memcpy(q->items,p->items,p->len*sizeof(Cell)); return q;
 }
@@ -297,6 +329,7 @@ class CEmitter:
         self.classes = {}
         self.dispatchers = {}
         self.owner = None
+        self.snapshots = []
 
     def error(self, line, message):
         raise NativeError(f"line {line}: {message}")
@@ -445,6 +478,34 @@ class CEmitter:
                 if typ.startswith("list:"): return "integer",f"(int64_t){v}->len"
                 if typ.startswith("dictionary:"): return "integer",f"(int64_t){v}->keys->len"
                 self.error(line,"length expects text, list or dictionary")
+            if name=="range" and name not in self.functions and name not in self.classes:
+                if not 1<=len(args)<=3: self.error(line,"range expects one to three integers")
+                for typ,_ in args: self.require(typ,"integer",line)
+                values=[v for _,v in args]
+                if len(values)==1: values=["0",values[0],"1"]
+                elif len(values)==2: values.append("1")
+                return "list:integer",f"integer_range({','.join(values)},{line})"
+            if name=="contains" and name not in self.functions and name not in self.classes:
+                if len(args)!=2: self.error(line,"contains expects two arguments")
+                (typ,v),(item,key)=args
+                if typ=="text":
+                    self.require(item,"text",line)
+                    return "boolean",f"text_contains({v},{key})"
+                if typ.startswith("dictionary:"):
+                    self.require(item,"text",line)
+                    return "boolean",f"(dict_find({v},{key})!={v}->keys->len)"
+                if typ.startswith("list:"):
+                    elem=typ[5:]
+                    self.require(item,elem,line)
+                    return "boolean",f"list_contains({v},(Cell){{.{self.cell(elem)}={key}}},{self.kind(typ)})"
+                self.error(line,"contains expects text, list or dictionary")
+            if name in ("abs","sqrt") and name not in self.functions and name not in self.classes:
+                if len(args)!=1: self.error(line,f"{name} expects one argument")
+                typ,v=args[0]
+                if typ not in ("integer","decimal"): self.error(line,f"{name} expects a number")
+                if name=="sqrt": return "decimal",f"finite(sqrt((double){v}),{line})"
+                if typ=="decimal": return typ,f"fabs({v})"
+                return typ,f"({v}<0 ? sub(0,{v},{line}) : {v})"
             if name in ("append","pop","keys") and name not in self.functions:
                 if not args: self.error(line,f"{name} expects arguments")
                 typ,v=args[0]
@@ -719,9 +780,21 @@ class CEmitter:
         elif tag=="for":
             name,iterable,body=a
             typ,v=self.value(iterable)
+            if typ=="text":
+                i=self.fresh(); end=self.fresh(); var=self.fresh()
+                self.emit(f"for (size_t {i}=0; {i}<{v}.len; ) {{")
+                self.scopes.append({name:("text",var,False)})
+                self.emit(f"tick({line});")
+                self.emit(f"size_t {end}={i}+1;")
+                self.emit(f"while ({end}<{v}.len && ((unsigned char){v}.data[{end}]&0xc0)==0x80) ++{end};")
+                self.emit(f"Text {var}=text({v}.data+{i},{end}-{i});")
+                self.emit(f"{i}={end};")
+                for stmt in body: self.statement(stmt)
+                self.scopes.pop(); self.emit("}")
+                return
             if typ.startswith("dictionary:"):
                 typ,v="list:text",f"{v}->keys"
-            if not typ.startswith("list:"): self.error(line,"native for expects list or dictionary")
+            if not typ.startswith("list:"): self.error(line,"native for expects list, dictionary or text")
             elem=typ[5:]
             _,copy=self.temp(typ,f"list_copy({v},{line})")
             i=self.fresh(); var=self.fresh()
@@ -729,11 +802,16 @@ class CEmitter:
             self.scopes.append({name:(elem,var,False)})
             self.emit(f"tick({line});")
             self.emit(f"{self.ctype(elem)} {var}={copy}->items[{i}].{self.cell(elem)};")
+            self.snapshots.append(copy)
             for stmt in body: self.statement(stmt)
+            self.snapshots.pop()
             self.scopes.pop(); self.emit("}")
             self.emit(f"release({copy}->items); release({copy});")
         elif tag=="return" and self.return_type:
             typ,v=self.value(a[0]); self.require(typ,self.return_type,line)
+            # The iterator snapshot is private, while referenced text stays process-owned.
+            for snapshot in reversed(self.snapshots):
+                self.emit(f"release({snapshot}->items); release({snapshot});")
             self.emit(f"--depth; return {v};")
         elif tag=="expr":
             typ,v=self.expr(a[0]); self.emit(f"(void)({v});")

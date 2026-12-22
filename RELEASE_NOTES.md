@@ -1,11 +1,11 @@
-# ARTIN 1.0.0 — The Art of Programming
+# ARTIN 1.1.0 — Performance
 
-The first stable source-language release establishes a 1.x compatibility baseline. It includes the interpreter, bytecode compiler and VM, object-oriented language, standard modules, debugger, project-local packages, and local editor integration. New in 1.0: multiline expressions, input and bytecode validation limits, atomic bytecode writes, stronger package path checks, and a standalone Windows installer.
+ARTIN 1.1 improves VM dispatch, non-overloaded calls and memory usage in lexical scopes without changing portable bytecode format 2. The experimental native backend adds integer range, contains, abs, sqrt and UTF-8 text iteration; early returns now reclaim private iterator snapshots.
 
-**Windows x64:** download and extract the Windows ZIP, then run install.cmd or run artin.exe directly. Python is not required. For VS Code integration, run artin.exe install --vscode from the extracted directory. Reopen your terminal, then run artin --version.
+One measured Linux microbenchmark (60,000 integer loop/function calls) found the VM took about 34% less wall time than version 1.0. A separate 50,000-scope allocation benchmark recorded about 59.5% lower Python traced peak allocation. These are workload-specific results, not general performance guarantees. See PERFORMANCE.md and the source benchmark scripts for details.
 
-**Linux and macOS:** download the source ZIP and run python3 artin.py --version (Python 3.10 or later). No standalone Linux or macOS binaries are included.
+**Windows x64:** extract the Windows ZIP and run install.cmd, or run artin.exe directly. Python is not required. Optional VS Code integration: artin.exe install --vscode. Reopen your terminal and run artin --version.
 
-The release includes SHA256SUMS.txt for integrity verification. Windows executables are unsigned. Native compilation remains experimental and requires GCC or Clang for executable generation. The local registry is not a hosted package service; ARTIN is not a sandbox and has not undergone an independent security audit.
+**Linux/macOS:** extract the source ZIP, then run python3 artin.py --version with Python 3.10+. Standalone Linux/macOS binaries are not included.
 
-See SPECIFICATION.md, QUICKSTART.md, CHANGELOG.md and SECURITY.md in the bundle. MIT license.
+SHA256SUMS.txt is included. Windows binaries are unsigned. The native backend is still a subset; full tracing GC and a hosted registry remain future work. ARTIN is not a sandbox and has not undergone an independent security audit. MIT license.

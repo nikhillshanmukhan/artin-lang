@@ -9,7 +9,7 @@ from artin import VERSION
 
 ROOT=Path(__file__).resolve().parent
 DOCUMENTS=("README.md","LICENSE","LANGUAGE.md","SPECIFICATION.md","QUICKSTART.md",
-           "CHANGELOG.md","STANDARD_LIBRARY.md","NATIVE.md","DEBUGGER.md","EDITOR.md","REGISTRY.md","SECURITY.md")
+           "CHANGELOG.md","STANDARD_LIBRARY.md","NATIVE.md","DEBUGGER.md","EDITOR.md","REGISTRY.md","SECURITY.md","PERFORMANCE.md")
 
 
 def archive_entry(archive, name, data):
@@ -33,10 +33,10 @@ def package(executable, output):
         archive_entry(archive, "install.cmd", b'@echo off\r\n"%~dp0artin.exe" install\r\nexit /b %errorlevel%\r\n')
         for doc in DOCUMENTS:
             archive_entry(archive,doc,(ROOT/doc).read_bytes())
-        for directory in ("examples","vscode"):
+        for directory in ("examples","vscode","benchmarks"):
             root=ROOT/directory
             for path in sorted(root.rglob("*")):
-                if path.is_file() and not path.is_symlink() and (directory=="vscode" or path.suffix==".artin"):
+                if path.is_file() and not path.is_symlink() and (directory=="vscode" or (directory=="examples" and path.suffix==".artin") or (directory=="benchmarks" and path.suffix in (".py",".json"))):
                     archive_entry(archive,path.relative_to(ROOT).as_posix(),path.read_bytes())
     return bundle
 

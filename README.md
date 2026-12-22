@@ -16,7 +16,7 @@ end
 
 ## Get started
 
-ARTIN v1.0.0 works from source on Python 3.10 or later, with no external runtime packages.
+ARTIN v1.1.0 works from source on Python 3.10 or later, with no external runtime packages.
 
 ```sh
 python artin.py --version
@@ -71,6 +71,10 @@ The included GitHub Actions workflow tests three operating systems and builds a 
 - Experimental native compilation for typed functions, single inheritance and virtual methods, decimals, strings, homogeneous lists and dictionaries.
 - Bounded parallel tasks and runtime/garbage-collection diagnostics.
 - Windows build scripts and VS Code syntax highlighting.
+
+## Performance
+
+See [PERFORMANCE.md](PERFORMANCE.md) for reproducible benchmarks against v1.0.0, Python and JavaScript, plus scope allocation measurements. Results are workload-specific.
 
 ## Native compilation (experimental)
 

@@ -1,5 +1,13 @@
 # ARTIN changelog
 
+## 1.1.0
+
+- Faster VM dispatch and single-candidate calls; iterative lexical lookup and compact scopes.
+- Native integer range, membership tests for supported types, abs, sqrt and UTF-8 text iteration.
+- Reclaim private native iterator snapshots on early return, including nested loops.
+- Reproducible benchmarks and measured comparison with v1.0, Python and JavaScript.
+- Existing bytecode format and source compatibility maintained. Native remains experimental.
+
 ## 1.0.0
 
 - Stable source-language compatibility baseline and consolidated specification.

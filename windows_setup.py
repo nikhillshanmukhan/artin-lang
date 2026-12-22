@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent
 BUILD_ENV = ROOT / ".build-env"
 DIST = ROOT / "dist"
 EXE = DIST / "artin.exe"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 EXTENSION = f"artin-language.artin-{VERSION}"
 
 
@@ -71,6 +71,10 @@ def smoke(executable):
         result = run(executable, "run", ROOT / "examples" / "native_inheritance.artin", capture=True)
         if result.stdout.splitlines() != ["6.25", "6.25", "4.5", "0.5"]:
             raise RuntimeError("Executable failed inheritance/decimal source smoke test")
+        performance_c = Path(folder) / "performance.c"
+        run(executable, "native", ROOT / "examples" / "native_performance.artin", "--emit-c", "-o", performance_c, capture=True)
+        if "integer_range(" not in performance_c.read_text(encoding="utf-8"):
+            raise RuntimeError("Executable failed native performance C generation")
         native_c = Path(folder) / "demo.c"
         run(executable, "native", ROOT / "examples" / "native_inheritance.artin", "--emit-c", "-o", native_c, capture=True)
         if "int main(void)" not in native_c.read_text(encoding="utf-8"):

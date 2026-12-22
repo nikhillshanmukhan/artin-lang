@@ -1,4 +1,4 @@
-# ARTIN 1.0.0
+# ARTIN 1.1.0
 
 **The Art of Programming**
 
@@ -6,7 +6,7 @@ ARTIN is a general-purpose programming language. Its name combines April, Taurus
 
 ## Getting started
 
-Install Python 3.10 or later if it is missing. Extract this archive, then open a terminal in the extracted `ARTIN-1.0.0` directory.
+Install Python 3.10 or later if it is missing. Extract this archive, then open a terminal in the extracted `ARTIN-1.1.0` directory.
 
 Windows PowerShell:
 
@@ -449,3 +449,7 @@ The language server adds same-file definition navigation, declaration hover, com
 ## New in 1.0.0
 
 Multiline grouped expressions, stronger validation and input limits, atomic bytecode writes, package path hardening, and official Windows release packaging. See [SPECIFICATION.md](SPECIFICATION.md) and [QUICKSTART.md](QUICKSTART.md). The native backend remains experimental.
+
+## New in 1.1.0
+
+VM dispatch and non-overloaded function calls are optimized. The native subset supports integer range, contains for matching scalar collections and text, abs, sqrt, and UTF-8 text iteration. Scope metadata is allocated on demand and private native iterator snapshots are freed on early returns. See [PERFORMANCE.md](PERFORMANCE.md).
