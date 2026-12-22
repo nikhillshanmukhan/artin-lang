@@ -471,9 +471,22 @@ def database_connection(path, readonly=False):
     return connection
 
 
+# SQLite authorizer operation codes are stable, but older Python versions
+# do not export every name (notably SQLITE_SAVEPOINT).
+SQL_TRANSACTION_ACTIONS = frozenset(
+    getattr(sqlite3, name, code) for name, code in (
+        ("SQLITE_TRANSACTION", 22), ("SQLITE_SAVEPOINT", 32),
+        ("SQLITE_ATTACH", 24), ("SQLITE_DETACH", 25)
+    )
+)
+
+
 def forbid_transaction_control(action, *_):
-    return sqlite3.SQLITE_DENY if action in (sqlite3.SQLITE_TRANSACTION, sqlite3.SQLITE_SAVEPOINT,
-                                                sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH) else sqlite3.SQLITE_OK
+    return sqlite3.SQLITE_DENY if action in SQL_TRANSACTION_ACTIONS else sqlite3.SQLITE_OK
+
+
+def allow_transaction_control(*_):
+    return sqlite3.SQLITE_OK
 
 
 def sql_atomic(path, operation):
@@ -484,10 +497,10 @@ def sql_atomic(path, operation):
             try:
                 result = operation(connection)
             except BaseException:
-                connection.set_authorizer(None)
+                connection.set_authorizer(allow_transaction_control)
                 connection.rollback()
                 raise
-            connection.set_authorizer(None)
+            connection.set_authorizer(allow_transaction_control)
             connection.commit()
             return result
     except sqlite3.Error as exc:
