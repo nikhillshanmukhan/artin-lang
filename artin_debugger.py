@@ -20,6 +20,7 @@ class Debugger:
             self.breakpoints.add((self.source, line))
         self.stepping = True
         self.cache = {}
+        self.paths = {}
 
     def location(self, path, line):
         return f"{path}:{line}"
@@ -57,7 +58,10 @@ class Debugger:
         return path, line
 
     def stop(self, line, tag, scope):
-        path = scope.source or self.source
+        raw_path = scope.source or self.source
+        if raw_path not in self.paths:
+            self.paths[raw_path] = Path(raw_path).resolve()
+        path = self.paths[raw_path]
         if not self.stepping and (path, line) not in self.breakpoints:
             return
         self.output(f"Paused {self.location(path,line)} [{tag}]")

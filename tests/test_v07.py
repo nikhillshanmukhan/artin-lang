@@ -190,6 +190,21 @@ class DebuggerTests(unittest.TestCase):
         self.assertIn("x = 2",out)
         self.assertTrue(any(line.startswith("Removed breakpoint") for line in out))
 
+    def test_breakpoint_normalizes_source_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            (folder / "sub").mkdir()
+            path = folder / "test.artin"
+            path.write_text("x = 1\nshow x", encoding="utf-8")
+            output = []
+            commands = iter(["c", "p x", "c"])
+            runtime = Runtime(source=folder / "sub" / ".." / "test.artin", output=output.append)
+            runtime.debugger = Debugger(path, display=display, output=output.append,
+                                        input_fn=lambda prompt: next(commands), breakpoints=[2])
+            runtime.block(tree(path.read_text()), runtime.global_scope)
+            self.assertEqual(sum(v.startswith("Paused") for v in output), 2)
+            self.assertEqual(output.count("1"), 2)
+
     def test_function_local(self):
         out=self.session("fun f(x: integer): integer\nreturn x+1\nend\nshow f(4)",["c","p x","c"],[2])
         self.assertIn("4",out);self.assertIn("5",out)
